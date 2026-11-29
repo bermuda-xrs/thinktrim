@@ -47,10 +47,10 @@ def sample_traces(backend, tok, items: list[dict], n: int, max_tokens: int, seed
             meta.append((it, j))
     gens = backend.generate(prompts, sampling(max_tokens, seed))
     rows = []
-    for (it, j), g in zip(meta, gens):
+    for p, (it, j), g in zip(prompts, meta, gens):
         think, ans, closed = P.split_response(tok, g.ids)
         ok = closed and checkers.check(it["domain"], tok.decode(ans), it)
-        rows.append({"qid": it["id"], "domain": it["domain"], "trace": j, "think_ids": think, "answer_ids": ans,
+        rows.append({"qid": it["id"], "domain": it["domain"], "trace": j, "prompt_ids": p, "think_ids": think, "answer_ids": ans,
                      "think_tokens": len(think), "finish": g.finish, "correct": bool(ok)})
     return rows
 

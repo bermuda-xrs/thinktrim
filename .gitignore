@@ -28,3 +28,7 @@ results/**/*.pt
 configs/upstream/tokenizer.json
 configs/upstream/README.md
 .pytest_cache/
+.tools/
+work/
+build/
+*.egg-info/

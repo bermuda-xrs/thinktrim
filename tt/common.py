@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import os
 import importlib.metadata as md
 import json
 import random
@@ -9,10 +10,12 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("THINKTRIM_HOME") or Path(__file__).resolve().parents[1])   # configs/ and docs/ live in the source checkout: install with `pip install -e .`
 
 
 def load(name: str) -> dict:
+    if not (ROOT / "configs").is_dir():
+        raise FileNotFoundError(f"no configs/ under {ROOT}: run from a source checkout (pip install -e .) or set THINKTRIM_HOME")
     return json.loads((ROOT / "configs" / name).read_text(encoding="utf-8"))
 
 

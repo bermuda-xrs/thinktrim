@@ -12,7 +12,7 @@ import torch
 from probes.early_exit import EarlyExit
 from probes.train import gamma_for, p_hard
 from steer.hooks import Steerer
-from tt.modelutil import decoder_layers
+from tt.modelutil import decoder_layers, reset_state
 
 
 def _scalar(x) -> float:
@@ -36,6 +36,7 @@ class ThinkTrimRuntime:
     def generate(self, prompt: list[int], max_new_tokens: int, temperature: float = 0.0, top_p: float = 0.95,
                  top_k: int = 20, seed: int = 0, on_token=None) -> dict:
         m, ids = self.model, self.ids
+        reset_state(m)                                  # see tt.modelutil.reset_state
         layers, cap = decoder_layers(m), {}
         gen = torch.Generator().manual_seed(seed)
         steer = Steerer(m, self.vectors, gamma=0.0, mode="gated", scales=self.scales, boundary_ids=self.boundary,

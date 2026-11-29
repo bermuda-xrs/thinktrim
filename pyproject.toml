@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "thinktrim"
+version = "0.0.1"
+description = "Adaptive reasoning compression for local reasoning models (working name). Pre-release: not validated on a real model."
+requires-python = ">=3.11"
+dependencies = [
+  "torch",
+  "transformers>=5.8,<5.40",
+  "numpy",
+  "scikit-learn",
+  "optuna",
+  "safetensors",
+  "math-verify",
+  "gguf",
+]
+
+[project.optional-dependencies]
+data = ["datasets", "huggingface_hub", "pandas", "pyarrow"]
+logic = ["reasoning-gym"]
+ifeval = ["lm_eval[ifeval]"]
+gpu = ["vllm", "flash-linear-attention", "causal-conv1d"]
+test = ["pytest"]
+
+[project.scripts]
+thinktrim = "tt.cli:main"
+
+[tool.setuptools]
+# These package names are generic (eval, export, runtime, tune); D7 (publishing) is deferred, rename before any release.
+packages = ["tt", "eval", "prep", "steer", "probes", "tune", "export", "runtime", "endless"]
+
+[tool.setuptools.package-data]
+tt = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -14,6 +14,15 @@ Reasoning models write a long hidden "thinking" section before answering. ThinkT
 | Runs on | llama.cpp (`--control-vector-scaled`) | the Python server in this repo (`python -m tt.cli serve`); a llama.cpp route is not written |
 | Needs | a control-vector `.gguf` | a model pack (vectors, probes, presets) |
 
+## Install (from a source checkout)
+
+```
+pip install -e .            # add .[gpu] on the GPU machine, .[data] for dataset downloads
+thinktrim tune Qwen/Qwen3.8-27B --dry-run     # prints the plan and cost estimate
+```
+
+The `configs/` folder is read from the checkout (set `THINKTRIM_HOME` to point elsewhere). Tried only in a fresh virtual environment on CPU.
+
 ## Quick start (when a pack exists)
 
 ```
@@ -22,7 +31,7 @@ python -m tt.cli serve --model Qwen/Qwen3.8-27B --pack packs/qwen3.8-27b --prese
 
 Then use any OpenAI-style client against `http://127.0.0.1:8000/v1/chat/completions`. Thinking comes back as `reasoning_content`, the answer as `content`. Everything stays on your machine.
 
-Lite file for llama.cpp: `python -m tt.cli export --lite` writes a control-vector GGUF. Load it with `--control-vector-scaled FILE SCALE --control-vector-layer-range A B` (the exporter prints the right layer numbers; llama.cpp counts layers from 0 and cannot steer layer 1).
+Lite file for llama.cpp: `python -m tt.cli export --lite` writes a control-vector GGUF. Load it with `--control-vector-scaled FILE:SCALE --control-vector-layer-range A B` (use a relative file name on Windows) (the exporter prints the right layer numbers; llama.cpp counts layers from 0 and cannot steer layer 1).
 
 ## Presets (picked on a held-out dev set, then tested on benchmarks)
 

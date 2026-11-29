@@ -167,3 +167,9 @@ def test_prompt_modes_and_cap(tok):
     assert capped[:len(prompt)] == prompt and capped[len(prompt):len(prompt) + 3] == think[:3] and end in capped
     t, a, closed = P.split_response(tok, think + [end] + tok("x", add_special_tokens=False)["input_ids"])
     assert closed and t == think and len(a) == 1
+
+
+def test_docker_command_is_locked_down():
+    c = ck.docker_cmd("img", "/tmp/x")
+    assert c[:3] == ["docker", "run", "--rm"] and "--network" in c and c[c.index("--network") + 1] == "none"
+    assert "--read-only" in c and "--cap-drop" in c and c[-3:] == ["python", "-I", "/work/prog.py"] and "/tmp/x:/work:ro" in c

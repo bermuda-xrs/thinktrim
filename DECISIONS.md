@@ -76,6 +76,16 @@ The vast.ai rental failed (card password forgotten), so no GPU for now. Continue
 
 Besides the D11 rule against the previous version, every update is also tested against the ORIGINAL version (v0): point >= -1 and lower 95% bound >= -2.5 (endless/update.py try_update, cumulative=True). Reason: many small accepted steps can add up to a loss no single step shows.
 
+## D19 Downloads made for CPU testing (owner approved the llama.cpp download, 29 Nov 2026)
+
+- `llama-b12843-bin-win-cpu-x64.zip`, 25,413,702 bytes, from github.com/ggml-org/llama.cpp release b12843; SHA-256 matched the value GitHub lists (53cc9a5e...b44c). Extracted into `.tools/llama-bin/` (git-ignored).
+- `llama.cpp` source archive for the same tag (39.9 MB), extracted into `.tools/llama-src/` for `convert_hf_to_gguf.py`.
+- Side effect: importing `lm_eval` for IFEval downloaded NLTK's `punkt_tab` data pack on first use (small, public). Packages installed into the local venv: lm-eval[ifeval], gguf, math-verify, reasoning-gym (no pycosat), and their dependencies.
+
+## OPEN: LiveCodeBench has no problems after 2026-08-05 (rule D16.2 says stop and tell the owner)
+
+The public `livecodebench/code_generation_lite` dataset was last modified 2025-06-05 and its newest file (`test6.jsonl`) holds problems up to early 2025 (the sample I read ends in January 2025; the dataset card lists release_v5 as the latest, ending January 2025). With the cutoff you set (2026-08-05) the count is **0**, below your threshold of 100. The loader will stop with that message. Nothing else depends on it yet, but G1's "pooled hard set" is AIME + LiveCodeBench. Options, your call: (a) a later cutoff date with the contamination caveat that those problems predate the model; (b) a newer code benchmark released after 2026-08-05 (needs a source; I have not looked); (c) G1 on AIME only, flagged as a deviation.
+
 ## Status
 
 - 29 Nov 2026: S0 done. Code-first work: see reports/code_first_report.md; the owner's answers to its questions are D16. S1 on the instance not started. Pushed to the public repo bermuda-xrs/thinktrim.

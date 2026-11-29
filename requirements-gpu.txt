@@ -2,7 +2,7 @@
 # on the instance, then freeze to requirements-gpu.lock (R6). CPU tests ran on torch 2.15.0+cpu, transformers 5.24.1 (see requirements-cpu.lock);
 # the model card was written against transformers 5.8.0.dev0.
 torch
-transformers>=5.8
+transformers>=5.8,<5.40   # the manual decode loop passes past_key_values=, deprecated in 5.40 (renamed `cache`)
 vllm                    # TODO: a version that supports Qwen3.5/3.8 hybrid layers; check its release notes
 flash-linear-attention  # Gated DeltaNet kernels (transformers falls back to a slow reference path without it)
 causal-conv1d
@@ -14,4 +14,5 @@ reasoning-gym
 gguf
 safetensors
 datasets
+lm_eval[ifeval]   # IFEval checker (downloads NLTK data on first import)
 huggingface_hub

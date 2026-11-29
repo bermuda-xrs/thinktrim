@@ -1,0 +1,10 @@
+# Sandbox image for running MODEL-WRITTEN code (R5). NOT BUILT OR RUN YET: no Docker in the CPU-only environment.
+# Use through eval.checkers: set TT_SANDBOX_IMAGE=thinktrim-sandbox and have `docker` on PATH. The checker then runs each program as
+#   docker run --rm -i --network none --read-only --tmpfs /tmp --cap-drop ALL --pids-limit 64 --memory 4g --cpus 1 --user 65534 \
+#     -v <tempdir>:/work:ro thinktrim-sandbox python -I /work/prog.py
+# Build:  docker build -f Dockerfile.sandbox -t thinktrim-sandbox .
+FROM python:3.12-slim
+RUN useradd --uid 65534 --no-create-home --shell /usr/sbin/nologin nobody2 || true
+WORKDIR /work
+# No packages beyond the standard library: submitted solutions may only use what a contest judge offers.
+USER 65534

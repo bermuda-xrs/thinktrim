@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import torch
 
-from tt.modelutil import decoder_layers, text_model
+from tt.modelutil import decoder_layers, input_module
 
 
 def _cache_len(cache) -> int:
@@ -85,7 +85,7 @@ class Steerer:
 
     # -- context manager --------------------------------------------------------------------
     def __enter__(self):
-        self._handles.append(text_model(self.model).register_forward_pre_hook(self._pre, with_kwargs=True))
+        self._handles.append(input_module(self.model).register_forward_pre_hook(self._pre, with_kwargs=True))
         layers = decoder_layers(self.model)
         for l in self.vec:
             self._handles.append(layers[l - 1].register_forward_hook(self._layer_hook(l)))

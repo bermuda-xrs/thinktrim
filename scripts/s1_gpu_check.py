@@ -25,15 +25,15 @@ def main(argv=None) -> int:
             "zero-vector hook on every layer: greedy output identical (both layer types)",
             "record peak GPU memory and tokens/s (feeds configs/costs.json TODOs)",
             "llama.cpp (by hand): build, convert/download a GGUF, run one question; compare behaviour"], extra_gpu_h=1.0,
-            notes=["load path for text weights from the multimodal checkpoint is TODO: verify (AutoModelForCausalLM vs Qwen3_5ForConditionalGeneration)"]))
+            notes=["load path for text weights from the multimodal checkpoint is checked on the meta device: Qwen3_5ForConditionalGeneration matches the checkpoint's parameter names (see tt.modelutil.load_real); confirm on first real load"]))
         return 0
     import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoTokenizer
     from eval import prompts as P
     from steer.hooks import Steerer
-    from tt.modelutil import decoder_layers, hidden_size
+    from tt.modelutil import decoder_layers, hidden_size, load_real
     tok = AutoTokenizer.from_pretrained(a.model)
-    model = AutoModelForCausalLM.from_pretrained(a.model, dtype=torch.bfloat16, device_map="cuda").eval()
+    model = load_real(a.model)
     info = json.loads((ROOT / "configs/model.json").read_text())
     ids = torch.tensor([P.prompt_ids(tok, "What is 17*23?", "math")]).cuda()
     gen = lambda: model.generate(ids, max_new_tokens=64, do_sample=False)[0, ids.shape[1]:].tolist()

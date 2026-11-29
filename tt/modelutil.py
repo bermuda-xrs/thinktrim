@@ -17,7 +17,16 @@ def real_text_config() -> dict:
     return json.loads((ROOT / "configs/upstream/config.json").read_text(encoding="utf-8"))["text_config"]
 
 
-def tiny_model(n_layers: int = 4, hidden: int = 64, vocab: int = 300, seed: int = 0):
+def load_real(model_id: str, device_map="cuda"):
+    """Load the real checkpoint with the wrapper class whose parameter names match it. Checked on the meta device
+    (no weights): Qwen3_5ForConditionalGeneration matches all 1184 parameter names in the checkpoint index, while
+    AutoModelForCausalLM builds a text-only class whose 850 names (model.layers.*) differ from the checkpoint's
+    (model.language_model.layers.*). Use text-only inputs; the vision tower just sits idle."""
+    from transformers import Qwen3_5ForConditionalGeneration
+    return Qwen3_5ForConditionalGeneration.from_pretrained(model_id, dtype=torch.bfloat16, device_map=device_map).eval()
+
+
+def tiny_model(n_layers: int = 4, hidden: int = 64, vocab: int = 300, seed: int = 0, kind: str = "lm"):
     """Random-weight Qwen3_5 text model: same architecture family and the real 3:1
     linear/full layer pattern as Qwen3.8-27B. For code-runs-on-CPU tests only."""
     from transformers import Qwen3_5ForCausalLM, Qwen3_5TextConfig
@@ -26,17 +35,23 @@ def tiny_model(n_layers: int = 4, hidden: int = 64, vocab: int = 300, seed: int 
     interval = full["full_attention_interval"]
     types = ["full_attention" if (i + 1) % interval == 0 else "linear_attention" for i in range(n_layers)]
     heads = 4
-    cfg = Qwen3_5TextConfig(**{
+    cfg = text_cfg = Qwen3_5TextConfig(**{
         **full,
         "num_hidden_layers": n_layers, "layer_types": types, "hidden_size": hidden,
         "intermediate_size": hidden * 2, "num_attention_heads": heads, "num_key_value_heads": 2,
-        "head_dim": hidden // heads, "linear_num_key_heads": 2, "linear_num_value_heads": 4,
+        "head_dim": 64, "linear_num_key_heads": 2, "linear_num_value_heads": 4,
         "linear_key_head_dim": hidden // heads, "linear_value_head_dim": hidden // heads,
         "vocab_size": vocab, "mtp_num_hidden_layers": 0, "max_position_embeddings": 512,
         "bos_token_id": 1, "eos_token_id": 2, "pad_token_id": 0,
-        "rope_parameters": {"rope_type": "default", "rope_theta": 10000, "partial_rotary_factor": 0.25},
+        "rope_parameters": {"rope_type": "default", "rope_theta": 10000, "partial_rotary_factor": 1.0,
+                            "mrope_interleaved": True, "mrope_section": [11, 11, 10]},     # rotary dim 64 = 2 * (11+11+10), as in the real model
     })
     torch.manual_seed(seed)
+    if kind == "cg":        # same wrapper class as the real checkpoint: Qwen3_5ForConditionalGeneration (text + vision tower)
+        from transformers import Qwen3_5Config, Qwen3_5ForConditionalGeneration
+        vis = {**json.loads((ROOT / "configs/upstream/config.json").read_text(encoding="utf-8"))["vision_config"],
+               "depth": 1, "hidden_size": 32, "intermediate_size": 64, "num_heads": 2, "out_hidden_size": hidden}
+        return Qwen3_5ForConditionalGeneration(Qwen3_5Config(text_config=text_cfg.to_dict(), vision_config=vis)).float().eval()
     return Qwen3_5ForCausalLM(cfg).eval()
 
 
@@ -44,6 +59,19 @@ def text_model(model):
     """The inner module whose forward receives input_ids (model.model, or the language model)."""
     inner = model.model
     return getattr(inner, "language_model", inner)
+
+
+def input_module(model):
+    """The outermost module that receives input_ids. For the multimodal wrapper this is model.model, NOT the language
+    model: the wrapper embeds the ids itself and calls the language model with inputs_embeds only."""
+    return model.model
+
+
+def reset_state(model) -> None:
+    """The multimodal wrapper caches `rope_deltas` from the last generate() call (batch-size and padding specific).
+    A manual one-token-at-a-time loop afterwards would reuse it and get wrong or mismatched positions. Clear it first."""
+    if hasattr(model.model, "rope_deltas"):
+        model.model.rope_deltas = None
 
 
 def decoder_layers(model):

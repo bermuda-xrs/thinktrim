@@ -65,8 +65,20 @@ def sandbox_prefix() -> list[str] | None:
     return None
 
 
+def docker_cmd(image: str, workdir: str) -> list[str]:
+    """Container run line (Dockerfile.sandbox): no network, read-only root, no capabilities, process/memory/CPU caps, unprivileged user,
+    the program directory mounted read-only. NOT RUN anywhere yet (no Docker in the CPU-only environment); the command is unit-tested."""
+    return ["docker", "run", "--rm", "-i", "--network", "none", "--read-only", "--tmpfs", "/tmp", "--cap-drop", "ALL",
+            "--pids-limit", "64", "--memory", "4g", "--cpus", "1", "--user", "65534", "-v", f"{workdir}:/work:ro", image,
+            "python", "-I", "/work/prog.py"]
+
+
+def docker_image() -> str | None:
+    return os.environ.get("TT_SANDBOX_IMAGE") if shutil.which("docker") else None
+
+
 def sandbox_ok() -> bool:
-    return sandbox_prefix() is not None or os.environ.get("TT_ALLOW_UNSANDBOXED") == "1"
+    return docker_image() is not None or sandbox_prefix() is not None or os.environ.get("TT_ALLOW_UNSANDBOXED") == "1"
 
 
 def _limits():
@@ -89,7 +101,8 @@ def _run(code: str, stdin: str, timeout: float) -> tuple[bool, str]:
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "prog.py")
         open(path, "w", encoding="utf-8").write(code)
-        cmd = (sandbox_prefix() or []) + [sys.executable, "-I", path]
+        img = docker_image()
+        cmd = docker_cmd(img, d) if img else (sandbox_prefix() or []) + [sys.executable, "-I", path]
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                              cwd=d, env=env, start_new_session=posix, preexec_fn=_limits if posix else None)
         try:

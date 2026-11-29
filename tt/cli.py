@@ -30,11 +30,12 @@ def main(argv=None) -> int:
         from steer import s4_lite
         return s4_lite.main(["export", *rest])
     import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoTokenizer
     from runtime.load import build_runtime
     from runtime.server import make_server
+    from tt.modelutil import load_real
     tok = AutoTokenizer.from_pretrained(a.model)
-    model = AutoModelForCausalLM.from_pretrained(a.model, dtype=torch.bfloat16, device_map="auto").eval()
+    model = load_real(a.model, device_map="auto")
     srv = make_server(tok, build_runtime(model, tok, a.pack, a.preset), port=a.port, model_name=a.model)
     print(f"serving {a.model} ({a.preset}) on http://127.0.0.1:{a.port}/v1/chat/completions")
     srv.serve_forever()

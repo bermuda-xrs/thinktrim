@@ -1,6 +1,6 @@
 # Code-first report: S1–S4 code (and later stages that need no results)
 
-29 Nov 2026. **Summary:** code for S1–S4 is written and its CPU tests (see below for the count) pass on a tiny random-weight Qwen3.5-architecture model. Nothing has run on Qwen3.8-27B, nothing was rented or spent, and no number in the repo is a measurement.
+29 Nov 2026. **Summary:** code for S1–S4 is written and its 147 CPU tests pass on a tiny random-weight Qwen3.5-architecture model. Nothing has run on Qwen3.8-27B, nothing was rented or spent, and no number in the repo is a measurement.
 
 ## What exists (by plan step)
 
@@ -35,6 +35,23 @@ Findings worth your attention:
 - **Plan inconsistency.** Component G says keep only settings within 1 point of full thinking, but the Fast preset allows 3. Presets are picked from the whole Pareto front; the 1-point set is reported separately.
 - **Simulation.** In a toy world where a judge credits short wrong answers, the unguarded updates lost 2 to 13 points of true accuracy (mean 5.8 over 4 seeds); with the guardrail the loss stayed at or under 0.4 and every run rejected updates. It is a toy and says nothing about the real system.
 - **Still not written:** a llama.cpp patch for the Full tier (D6 deferred), end-to-end CLIs for S6 to S10, IFEval and chat side-effect checks (S12.2), Endless rating UI and shadow-run job (the update logic exists).
+
+## Completion pass, still without a GPU (29 Nov 2026, later)
+
+| Item | Result |
+|---|---|
+| **Real architecture on the meta device** (no weights) | The real 64-layer model builds; loading must use `Qwen3_5ForConditionalGeneration` (all 1,184 parameter names match the checkpoint index), **not** `AutoModelForCausalLM` (850 names would not match). `tt.modelutil.load_real` does this. |
+| **Bug found and fixed before any GPU time** | The multimodal wrapper gives its language model `inputs_embeds`, not `input_ids`, so the steering hook would have raised on the real model. It now hooks the outer module. A tiny multimodal-wrapper test model (`kind="cg"`) covers this, and all hook, runtime and rehearsal tests run on both wrappers. |
+| **Second bug** | The wrapper caches `rope_deltas` from the last `generate()`; a manual decode loop afterwards got wrong positions (a test showed it). `reset_state` clears it; a test fails without it. |
+| **Dataset schemas** | MATH-500, AIME 2024, AIME 2025 (configs -I/-II), IFEval and MATH train field names confirmed against the public datasets server; LiveCodeBench fields and file list confirmed. TACO columns still unverified (script-based dataset). |
+| **LiveCodeBench count after 2026-08-05** | **0. Stop rule fired: see DECISIONS.md "OPEN".** |
+| **llama.cpp run on CPU** | Official release b12843: the control-vector mapping is confirmed with negative controls (`reports/S4_6_llamacpp_findings.md`); CLI format and a Windows path quirk found. |
+| **S6-S10 stage runners** | `tt/stages.py` with a CLI; `tt/rehearsal.py` runs data -> S4 -> S6 -> S7 -> S8 -> pack -> runtime -> S10 -> G2 report on the tiny model, for both wrappers (a test). Pipeline `--run` now has S6-S8 commands. |
+| **Side-effect checks** | `eval/ifeval.py` (IFEval via the maintained lm-eval code, paired non-inferiority) and 50 chat prompts with a side-by-side sheet for a person to read. |
+| **Endless** | Windowed job runner with checkpoint/resume (a unit never starts outside a window), shadow-comparison job, rating loop, log-store helpers. |
+| **Packaging** | `pyproject.toml`; a fresh virtual environment installs it, `thinktrim tune --dry-run` runs from another directory, 39 tests pass there. `Dockerfile.sandbox` and the container command exist but are **not built or run** (no Docker here). |
+
+Cost note: the whole-pipeline dry run now prices S4 at about $231 (92 GPU-h), against about $88 in the S0 estimate. The S0 figure assumed reduced search subsets (D13d); the dry run prices the full plan at the guessed 600 tok/s. Through G1 it shows $321 of the $500 budget before contingency. Both are guesses until the speed is measured.
 
 ## Facts read from the public model files (not from running it)
 

@@ -5,19 +5,20 @@ import torch
 
 from steer.capture import RunningMean, hidden_at
 from steer.hooks import Steerer
-from tt.modelutil import decoder_layers, layer_types, tiny_model
+from tt.modelutil import decoder_layers, hidden_size, layer_types, reset_state, tiny_model
 
 START, END, B1, B2 = 10, 11, 7, 8
 
 
-@pytest.fixture(scope="module")
-def model():
-    return tiny_model(n_layers=4)
+@pytest.fixture(scope="module", params=["lm", "cg"])
+def model(request):
+    """lm = text-only wrapper; cg = the real checkpoint's multimodal wrapper (language model gets inputs_embeds only)."""
+    return tiny_model(n_layers=4, kind=request.param)
 
 
 def vecs(model, layers):
     g = torch.Generator().manual_seed(1)
-    return {l: torch.randn(model.config.hidden_size, generator=g) for l in layers}
+    return {l: torch.randn(hidden_size(model), generator=g) for l in layers}
 
 
 def test_tiny_model_has_both_layer_types(model):
@@ -47,6 +48,7 @@ def test_all_mode_changes_output_and_prompt_flag(model):
 
 def _step_outputs(model, steerer_kwargs, prompt, steps):
     """Feed `steps` one token at a time with a cache; return layer-1 output at each step."""
+    reset_state(model)
     layer1, outs = decoder_layers(model)[0], []
     cm = Steerer(model, **steerer_kwargs) if steerer_kwargs else None
     if cm:

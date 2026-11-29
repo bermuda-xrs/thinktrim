@@ -31,9 +31,9 @@ def _stage_plans():
          Plan("S4 (sum)", [], gen_tokens=sum(s4_lite.plan(c).gen_tokens for c in ("sweep", "search", "eval", "parity")), backend="hf",
               extra_gpu_h=sum(s4_lite.plan(c).extra_gpu_h for c in ("capture",)) + 3.0)),
         ("G1", "GATE: owner decides in writing", None, None),
-        ("S6", "gated steering", None, Plan("S6", [], gen_tokens=75 * 200 * 4000 + 0.6 * 28e6 * 0.5, backend="hf", extra_gpu_h=2.0, notes=["TODO_MEASURE"])),
-        ("S7", "difficulty probe", None, Plan("S7", [], gen_tokens=40 * 100 * 4000, backend="hf", extra_gpu_h=1.0, notes=["TODO_MEASURE"])),
-        ("S8", "early exit", None, Plan("S8", [], gen_tokens=1350 * 0.7 * 10 * 300 + 30 * 100 * 4000, backend="hf", extra_gpu_h=2.0, notes=["TODO_MEASURE"])),
+        ("S6", "gated steering", [[PY, "-m", "tt.stages", "s6-stats"], [PY, "-m", "tt.stages", "s6-search"]], Plan("S6", [], gen_tokens=75 * 200 * 4000 + 0.6 * 28e6 * 0.5, backend="hf", extra_gpu_h=2.0, notes=["TODO_MEASURE"])),
+        ("S7", "difficulty probe", [[PY, "-m", "tt.stages", "s7"]], Plan("S7", [], gen_tokens=40 * 100 * 4000, backend="hf", extra_gpu_h=1.0, notes=["TODO_MEASURE"])),
+        ("S8", "early exit", [[PY, "-m", "tt.stages", "s8"]], Plan("S8", [], gen_tokens=1350 * 0.7 * 10 * 300 + 30 * 100 * 4000, backend="hf", extra_gpu_h=2.0, notes=["TODO_MEASURE"])),
         ("G2", "GATE: owner decides in writing", None, Plan("G2 full evaluation", [], gen_tokens=0.5 * 28e6, backend="hf", notes=["TODO_MEASURE"])),
         ("S10", "joint tuning and presets", None, Plan("S10", [], gen_tokens=75 * 200 * 4000, backend="hf", extra_gpu_h=1.0, notes=["TODO_MEASURE"])),
     ]
@@ -53,7 +53,7 @@ def main(argv=None) -> int:
         for sid, name, cmds, plan in stages:
             e = estimate(plan) if plan else {"gpu_hours": 0.0, "cost_usd": 0.0}
             total, h_total = total + e["cost_usd"], h_total + e["gpu_hours"]
-            flag = "" if cmds or sid.startswith("G") else "   (no CLI yet: building blocks only)"
+            flag = "" if cmds or sid.startswith("G") else "   (no CLI yet: needs numbers from earlier stages, see tt/rehearsal.py)"
             print(f"{sid:6} {e['gpu_hours']:7.1f} {e['cost_usd']:7.0f} {total:7.0f}  {name}{flag}")
         g1 = sum(estimate(p)["cost_usd"] for sid, _, _, p in stages[:stages.index(next(s for s in stages if s[0] == 'G1'))] if p)
         print(f"through G1: ${g1:.0f} of ${lim['through_g1_usd']} budget; session cap ${lim['session_usd']}. All numbers are unmeasured guesses (configs/*.json TODO).")

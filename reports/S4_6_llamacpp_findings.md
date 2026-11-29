@@ -1,14 +1,25 @@
-# S4.6 findings: llama.cpp control vectors (from reading source, 29 Nov 2026)
+# S4.6 findings: llama.cpp control vectors
 
-**Source reading only. Nothing was built or run.** Files read from `ggml-org/llama.cpp` master: `common/common.cpp` (loader), `src/llama-adapter.cpp`, `src/llama-graph.cpp` (`build_cvec`), `src/models/qwen35.cpp`. The instance's build may differ: re-check there.
+Two stages, 29 Nov 2026: (1) reading `ggml-org/llama.cpp` master source, then (2) **running** the official CPU release **b12843** on a tiny random model (`scripts/llama_parity.py`, `tests/test_llama_parity.py`). Not yet confirmed on the real Qwen3.8-27B or on a GPU build.
 
-| Question (S4.6) | Finding |
+| Question (S4.6) | Finding | How known |
+|---|---|---|
+| Does the hybrid architecture support control vectors? | Yes. `qwen35.cpp` calls `build_cvec(cur, il)` after every layer. The tiny hybrid model loaded and a control vector changed its output. | source + run |
+| Converting the model | `convert_hf_to_gguf.py` supports `Qwen3_5ForCausalLM` / `ConditionalGeneration`. It needs `--no-mtp` for a model without the multi-token-prediction head. | run |
+| Tensor naming / file | GGUF arch `controlvector`, tensors `direction.N`, N = 1..n_layer, f32 `[n_embd]`. The server accepted our file with `model_hint = qwen35`. | source + run |
+| Layer numbering | Our 1-based layer *l* maps to `direction.{l-1}` (the graph adds `direction.k` to the output of 0-based layer *k*); our layer 1 is not exportable. | source, **confirmed by run** |
+| Prompt tokens too? | Yes, all tokens. The Python Lite hook therefore uses `apply_to_prompt=True` (D12). | source, **confirmed by run** |
+| Command line | `--control-vector-scaled FILE:SCALE` (one argument; older docs show two). On Windows the first colon splits the argument, so a `C:\` path breaks: use a relative file name. `--control-vector-layer-range START END` is 0-based. | run |
+
+## Parity result (tiny random model, 8 layers, real tokenizer, f32 GGUF, our layers 3 to 6, scale 4)
+
+Max difference in next-token log-probability over the top-10 tokens (llama.cpp vs Python):
+
+| comparison | max difference |
 |---|---|
-| Does the hybrid architecture support control vectors? | Yes in source: `qwen35.cpp` calls `build_cvec(cur, il)` at the end of every layer ("l_out"), in the shared layer loop (both layer types). Not run. |
-| Tensor naming | GGUF arch `controlvector`, tensors `direction.N`, N = 1..n_layer, f32 `[n_embd]`; `direction.0` is rejected. |
-| Layer numbering | The graph adds `direction.k` to the output of **0-based** layer `k`. So our 1-based layer `l` maps to `direction.{l-1}`. Our layer 1 (0-based 0) can never be steered; `direction.n_layer` is never applied. `export/cvec_gguf.py` uses `LAYER_OFFSET = -1` and refuses layer 1. |
-| Prompt tokens too? | Yes: a plain `ggml_add` of the `[n_embd]` vector, broadcast over all tokens. Therefore (D12) the Python Lite hook uses `apply_to_prompt=True`. |
-| CLI | `--control-vector-scaled FILE SCALE` (multiplies) and `--control-vector-layer-range START END` (default 1..n_layer, compared with the 0-based layer index). `export.cvec_gguf.llama_args` converts our `[la, lb]`. |
-| `model_hint` string | Unknown: placeholder `qwen35` in the code. TODO(S4.6 on the instance). |
+| no steering (conversion alone) | 0.0016 |
+| steering, our layer mapping | 0.0002 |
+| steering, Python layers shifted by +1 (negative control) | 0.024 |
+| steering, Python layers shifted by -1 (negative control) | 0.043 |
 
-Consequences: the S4.7 parity test is a fair comparison only if the Python hook steers the prompt as well. Layer offsets are the most likely place for an off-by-one: the parity test must catch it (steer layers la..lb in both and compare logits on one short prompt before any long run).
+The correct mapping is 100 to 180 times closer than either wrong mapping, so the test can tell a one-layer error apart, and ours is right. What this does not show: behaviour at 64 layers and 5120 dimensions, bf16/quantized GGUF files, or any accuracy effect.

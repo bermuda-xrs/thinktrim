@@ -18,7 +18,7 @@ from tests.test_pipeline import ToyTok, fake_backend, needs_tok  # noqa: F401
 from tt import cli, pipeline
 from tt.backends import FakeBackend, Gen
 from tt.common import ROOT
-from tt.modelutil import tiny_model
+from tt.modelutil import decoder_layers, hidden_size, tiny_model
 from tune import s10_joint, search
 
 
@@ -39,16 +39,16 @@ def test_gated_stats_and_pooling(model):
     a = gated.gated_stats(model, [_trace(), _trace(bounds=(2, 6, 10))], L)
     b = gated.gated_stats(model, [_trace(bounds=(4, 8, 9))], L)
     s_hat, m = gated.finish([a, b])
-    D = model.config.hidden_size
+    D = hidden_size(model)
     assert s_hat.shape == (4, D) and torch.allclose(s_hat.norm(dim=-1), torch.ones(4), atol=1e-5)
     assert m.shape == (4,) and (m > 0).all()
 
 
 def test_probe_features(model):
     f = features.prompt_features(model, [[30, 31, 10], [32, 33, 34, 10]], [2, 4])
-    assert f.shape == (2, 2, model.config.hidden_size)
+    assert f.shape == (2, 2, hidden_size(model))
     bf = features.boundary_features(model, [30, 31, 32, 33, 34], [1, 3], [1, 2, 3])
-    assert bf.shape == (2, 3, model.config.hidden_size)
+    assert bf.shape == (2, 3, hidden_size(model))
     assert set(features.by_layer(f, [2, 4])) == {2, 4}
 
 

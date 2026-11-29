@@ -13,7 +13,7 @@ from probes import early_exit, train
 from runtime import pack
 from runtime.run import ThinkTrimRuntime
 from tune import search
-from tt.modelutil import tiny_model
+from tt.modelutil import decoder_layers, hidden_size, tiny_model
 
 
 # ---------- probes ----------
@@ -83,9 +83,9 @@ def test_pack_checksum(tmp_path):
 
 # ---------- runtime on the tiny model ----------
 def _rt_inputs(model, never_exit=True):
-    D = model.config.hidden_size
+    D = hidden_size(model)
     g = np.random.default_rng(0)
-    L = model.config.num_hidden_layers
+    L = len(decoder_layers(model))
     t = {f"s_hat.{l}": g.normal(size=D).astype(np.float32) for l in range(1, L + 1)}
     t.update({f"m.{l}": np.float32(1.0) for l in range(1, L + 1)})
     t.update({"diff_w": g.normal(size=D).astype(np.float32), "diff_b": np.float32(0), "settled_u": np.zeros(D, np.float32),
@@ -96,8 +96,9 @@ def _rt_inputs(model, never_exit=True):
 IDS = {"think_start": 10, "think_end": 11, "end_marker": [11, 12], "eos": [2]}
 
 
-def test_runtime_gamma_zero_matches_hf_generate():
-    m = tiny_model()
+@pytest.mark.parametrize("kind", ["lm", "cg"])
+def test_runtime_gamma_zero_matches_hf_generate(kind):
+    m = tiny_model(kind=kind)
     th = {"la": 1, "lb": 3, "gamma_min": 0.0, "gamma_max": 0.0, "tau": 0.9, "k_min": 3}
     rt = ThinkTrimRuntime(m, IDS, _rt_inputs(m), th, lp=2, ls=3, boundary_ids=[7, 8])
     prompt = [30, 31, 10, 32]
@@ -107,8 +108,9 @@ def test_runtime_gamma_zero_matches_hf_generate():
     assert out["ids"] == ref and not out["early_exit"]
 
 
-def test_runtime_early_exit_emits_end_marker():
-    m = tiny_model()
+@pytest.mark.parametrize("kind", ["lm", "cg"])
+def test_runtime_early_exit_emits_end_marker(kind):
+    m = tiny_model(kind=kind)
     th = {"la": 1, "lb": 3, "gamma_min": 0.5, "gamma_max": 1.0, "tau": 0.5, "k_min": 2}
     rt = ThinkTrimRuntime(m, IDS, _rt_inputs(m, never_exit=False), th, lp=2, ls=3, boundary_ids=list(range(20, 300)))
     out = rt.generate([30, 31, 10, 32], 40)
@@ -164,3 +166,20 @@ def test_guardrail_and_logstore():
     assert ls.count() == 1
     ls.delete_all()
     assert ls.count() == 0 and LogStore(enabled=False).add("q", "a", 1, "p", "v") is None
+
+
+def test_runtime_unaffected_by_stale_wrapper_state():
+    """After a padded batched generate(), the multimodal wrapper keeps rope_deltas that would break a manual loop."""
+    th = {"la": 1, "lb": 3, "gamma_min": 0.0, "gamma_max": 0.0, "tau": 0.9, "k_min": 3}
+    prompt = [30, 31, 10, 32]
+    outs = []
+    for polluted in (False, True):
+        m = tiny_model(kind="cg")
+        if polluted:
+            x = torch.randint(20, 300, (3, 7))
+            att = torch.ones_like(x)
+            att[1, :3] = 0
+            m.generate(x, attention_mask=att, max_new_tokens=3, do_sample=False)
+        rt = ThinkTrimRuntime(m, IDS, _rt_inputs(m), th, lp=2, ls=3, boundary_ids=[7, 8])
+        outs.append(rt.generate(prompt, 10)["ids"])
+    assert outs[0] == outs[1]

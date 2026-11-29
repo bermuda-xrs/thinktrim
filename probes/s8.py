@@ -13,23 +13,24 @@ def forced_prompts(tok, prompt: list[int], think: list[int], ends: list[int]) ->
     return [P.cap_prompt(tok, prompt, think, e + 1) for e in ends]
 
 
-def settled_rows(backend, tok, traces: list[dict], items: dict, k: int = 10, seed: int = 0) -> list[dict]:
+def settled_rows(backend, tok, traces: list[dict], items: dict, k: int = 10, seed: int = 0, max_tokens: int | None = None) -> list[dict]:
     """traces: correct traces {qid, trace, prompt_ids, think_ids, thoughts:[{'e':..}]}; items: qid -> question dict.
-    For up to k random boundaries per trace, force the end of thinking, decode the answer greedily, and label
-    y = 1 if the answer is correct (the trace's final answer is correct, so correct == matches it)."""
-    prompts, meta = [], []
+    For up to k random boundaries per trace, force the end of thinking, decode the answer greedily (plan S8.2: up to 256
+    tokens for maths, 2,048 for code; `max_tokens` overrides, for tests), and label y = 1 if the answer is correct."""
+    by_domain: dict = {}
     for t in traces:
         sel = sample_boundaries(len(t["thoughts"]), k, seed + zlib.crc32(f"{t['qid']}:{t['trace']}".encode()) % 1000) if t["thoughts"] else []
         for j in sel:
             e = t["thoughts"][j]["e"]
-            prompts.append(forced_prompts(tok, t["prompt_ids"], t["think_ids"], [e])[0])
-            meta.append((t, j, e))
-    gens = backend.generate(prompts, {"temperature": 0, "top_p": 1.0, "top_k": 1, "max_tokens": 2048, "seed": seed})
+            by_domain.setdefault(items[t["qid"]]["domain"], []).append((forced_prompts(tok, t["prompt_ids"], t["think_ids"], [e])[0], t, j, e))
     rows = []
-    for (t, j, e), g in zip(meta, gens):
-        it = items[t["qid"]]
-        rows.append({"qid": t["qid"], "trace": t["trace"], "k": j, "pos": len(t["prompt_ids"]) + e,
-                     "y": int(checkers.check(it["domain"], tok.decode(g.ids), it))})
+    for dom, group in by_domain.items():
+        n = max_tokens or (2048 if dom == "code" else 256)
+        gens = backend.generate([g[0] for g in group], {"temperature": 0, "top_p": 1.0, "top_k": 1, "max_tokens": n, "seed": seed})
+        for (_, t, j, e), g in zip(group, gens):
+            it = items[t["qid"]]
+            rows.append({"qid": t["qid"], "trace": t["trace"], "k": j, "pos": len(t["prompt_ids"]) + e,
+                         "y": int(checkers.check(dom, tok.decode(g.ids), it))})
     return rows
 
 
