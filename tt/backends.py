@@ -23,19 +23,38 @@ class FakeBackend:
 class VLLMBackend:
     """NOT RUN: needs the GPU instance. Unsteered sampling (baselines, S3 traces)."""
 
-    def __init__(self, model: str, max_model_len: int, gpu_mem: float = 0.90):
+    def __init__(self, model: str, max_model_len: int, gpu_mem: float = 0.90, prefix_caching: bool | None = None):
+        """prefix_caching=None lets vLLM decide: whether it supports prefix caching for hybrid (Gated DeltaNet) models in the
+        pinned version is unchecked (docs/PREFLIGHT.md). limit_mm_per_prompt=0 skips vision profiling: we only send text."""
         from vllm import LLM
-        self.llm = LLM(model=model, max_model_len=max_model_len, gpu_memory_utilization=gpu_mem,
-                       enable_prefix_caching=True, dtype="bfloat16")
+        extra = {} if prefix_caching is None else {"enable_prefix_caching": prefix_caching}
+        self.llm = LLM(model=model, max_model_len=max_model_len, gpu_memory_utilization=gpu_mem, dtype="bfloat16",
+                       limit_mm_per_prompt={"image": 0, "video": 0}, **extra)
 
     def generate(self, prompts, sp, steerer=None):
         from vllm import SamplingParams
         assert steerer is None, "vLLM backend has no steering (D13c: separate, time-boxed work)"
-        p = SamplingParams(temperature=sp["temperature"], top_p=sp["top_p"], top_k=sp["top_k"],
-                           min_p=sp.get("min_p", 0.0), max_tokens=sp["max_tokens"], seed=sp.get("seed"))
-        outs = self.llm.generate([{"prompt_token_ids": x} for x in prompts], p)
+        params = [SamplingParams(**kw) for kw in sampling_kwargs(sp, len(prompts))]
+        outs = self.llm.generate([{"prompt_token_ids": x} for x in prompts], params)
         return [Gen(list(o.outputs[0].token_ids), "length" if o.outputs[0].finish_reason == "length" else "stop")
                 for o in outs]
+
+
+def sampling_kwargs(sp: dict, n: int) -> list[dict]:
+    """One kwargs dict per prompt. The seed differs per prompt (seed + index): with a single shared per-request seed, the 4 or
+    16 samples of one question would be IDENTICAL, which would silently ruin every accuracy and CI number."""
+    base = {"temperature": sp["temperature"], "top_p": sp["top_p"], "top_k": sp["top_k"], "min_p": sp.get("min_p", 0.0), "max_tokens": sp["max_tokens"]}
+    seed = sp.get("seed")
+    return [{**base, **({"seed": seed + i} if seed is not None else {})} for i in range(n)]
+
+
+def hf_batch_size(max_total_tokens: int, free_gb: float, kv_bytes_per_token: int = 65_536, per_seq_state_gb: float = 0.4,
+                  reserve_gb: float = 6.0, cap: int = 16) -> int:
+    """Largest HF generate batch that fits: weights are already loaded, so `free_gb` is what is left. The real model's KV cache is
+    64 KiB per token (16 full-attention layers x 2 x 4 KV heads x 256 dims x 2 bytes); the 48 DeltaNet layers add a fixed state per
+    sequence (~0.15 GB in float32, 0.4 used as a margin). `reserve_gb` is for activations and the logits of one step."""
+    per_seq = max_total_tokens * kv_bytes_per_token / 1e9 + per_seq_state_gb
+    return max(1, min(cap, int((free_gb - reserve_gb) // per_seq)))
 
 
 class HFBackend:

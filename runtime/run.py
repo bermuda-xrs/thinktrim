@@ -46,7 +46,7 @@ class ThinkTrimRuntime:
             hs = [layers[self.lp - 1].register_forward_hook(lambda mod, a, o: cap.__setitem__("lp", (o[0] if isinstance(o, tuple) else o)[0, -1].float().numpy())),
                   layers[self.ls - 1].register_forward_hook(lambda mod, a, o: cap.__setitem__("ls", (o[0] if isinstance(o, tuple) else o)[0, -1].float().numpy()))]
             try:
-                out = m(input_ids=torch.tensor([prompt]), use_cache=True)            # prefill: never steered in gated mode
+                out = m(input_ids=torch.tensor([prompt]), use_cache=True, logits_to_keep=1)   # prefill: never steered in gated mode
                 ph = p_hard(cap["lp"], self.diff)
                 steer.gamma = gamma_for(ph, self.theta["gamma_min"], self.theta["gamma_max"])
                 past, logits = out.past_key_values, out.logits[0, -1]

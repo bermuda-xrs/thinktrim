@@ -51,7 +51,7 @@ def run_mode(backend, tok, items: list[dict], bench: str, mode: str, samples: in
     rows, store = [], {}
     for (it, s, ids), g in zip(meta, gens):
         think, ans, closed = ([], g.ids, True) if mode == "off" else P.split_response(tok, g.ids)
-        ok = closed and checkers.check(it["domain"], tok.decode(ans), it)
+        ok = closed and checkers.check(it["domain"], P.decode_answer(tok, ans), it)
         rows.append({"qid": it["id"], "bench": bench, "mode": mode, "sample": s, "correct": bool(ok),
                      "think_tokens": len(think), "answer_tokens": len(ans), "finish": g.finish,
                      "wall_batch_s": wall, "batch_size": len(gens)})
@@ -78,7 +78,7 @@ def run_caps(backend, tok, items, bench, full_rows, store, caps, ans_max, seed):
                 it = by_q[r["qid"]]
                 rows_by[(r["qid"], r["sample"])] = {
                     **r, "mode": f"cap{n}", "think_tokens": n, "answer_tokens": len(g.ids), "finish": g.finish,
-                    "correct": bool(checkers.check(it["domain"], tok.decode(g.ids), it))}
+                    "correct": bool(checkers.check(it["domain"], P.decode_answer(tok, g.ids), it))}
         out += list(rows_by.values())
     return out
 
@@ -147,7 +147,7 @@ def main(argv=None) -> int:
     gen = load("generation.json")
     tok = AutoTokenizer.from_pretrained(a.model)
     max_think = val(gen, "thinking_max_tokens")
-    backend = VLLMBackend(a.model, a.max_model_len or max_think + 4096)
+    backend = VLLMBackend(a.model, a.max_model_len or max_think + 10240)     # thinking cap + answer + room for long (code) prompts
     seed_all(a.seed)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)

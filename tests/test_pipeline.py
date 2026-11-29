@@ -109,7 +109,7 @@ class ToyTok:
         return {"input_ids": out}
     def convert_tokens_to_ids(self, t):
         return {"<think>": 10, "</think>": 11}[t]
-    def decode(self, ids):
+    def decode(self, ids, skip_special_tokens=False):
         return "".join("</think>" if i == 11 else "<think>" if i == 10 else chr(33 + (i % 90)) for i in ids)
 
 
@@ -154,3 +154,13 @@ def test_shell_scripts_dry_run():
     r = subprocess.run([bash, "scripts/sync_back.sh", "--dry-run"], cwd=ROOT, capture_output=True, text=True,
                        env={**__import__("os").environ, "SSH_TARGET": "-p 1234 root@host"})
     assert r.returncode == 0 and "rsync" in r.stdout
+
+
+# ---- pre-flight fixes (docs/PREFLIGHT.md) ----
+def test_vllm_samples_get_different_seeds_and_batch_size_follows_memory():
+    from tt.backends import hf_batch_size, sampling_kwargs
+    kw = sampling_kwargs({"temperature": 1.0, "top_p": 0.95, "top_k": 20, "max_tokens": 10, "seed": 5}, 4)
+    assert [k["seed"] for k in kw] == [5, 6, 7, 8] and kw[0]["top_k"] == 20          # identical seeds would give identical samples
+    assert "seed" not in sampling_kwargs({"temperature": 1, "top_p": 1, "top_k": 1, "max_tokens": 1}, 1)[0]
+    # real model on an 80 GB card with ~25 GB free after the weights: 65,536 + 2,048 tokens is about 4.4 GB (4.1 GiB) per sequence plus state
+    assert hf_batch_size(67_584, 25) == 3 and hf_batch_size(34_816, 25) == 7 and hf_batch_size(67_584, 7) == 1

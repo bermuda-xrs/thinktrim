@@ -139,8 +139,9 @@ def test_logic_reasoning_gym():
     assert len(tasks) >= 5
     for t in tasks:
         e = rg.create_dataset(t, size=1, seed=0)[0]
-        assert ck.check_logic(t, e, e["answer"]) is True
-        assert ck.check_logic(t, e, "###wrong###") is False
+        assert ck.check_logic(t, e, "my reasoning...  <answer>" + e["answer"] + "</answer>") is True
+        assert ck.check_logic(t, e, e["answer"]) is False                # no tags: Reasoning Gym verifies only the extracted answer
+        assert ck.check_logic(t, e, "<answer>###wrong###</answer>") is False
 
 
 # ---------------- prompts (uses the real tokenizer if present) ----------------

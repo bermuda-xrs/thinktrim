@@ -20,7 +20,7 @@
     "math": "{question}\n\nPlease reason step by step, and put your final answer within \\boxed{{}}.",
     "code": "{question}\n\nWrite a complete Python 3 solution. Put the final program in a single ```python code block.",
     "mc": "{question}\n\nThink step by step, then finish with 'Answer: X' where X is the letter of your choice.",
-    "logic": "{question}",
+    "logic": "{question}\n\nPut your final answer inside <answer></answer> tags.",
     "status": "OWNER_DECISION: model card wording wherever it has one. Only math has one (the card's fixed prompt 'Please reason step by step, and put your final answer within \\boxed{}.'); the question-then-blank-line layout is mine. code and logic are mine (the card has none); mc is unused (GPQA dropped). Same prompt text for every method: methods differ only by chat-template options. Exact text logged in DECISIONS.md."
   }
 }

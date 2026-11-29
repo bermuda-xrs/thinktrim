@@ -1,6 +1,6 @@
 # Code-first report: S1–S4 code (and later stages that need no results)
 
-29 Nov 2026. **Summary:** code for S1–S4 is written and its 147 CPU tests pass on a tiny random-weight Qwen3.5-architecture model. Nothing has run on Qwen3.8-27B, nothing was rented or spent, and no number in the repo is a measurement.
+29 Nov 2026. **Summary:** code for S1–S4 is written and its 152 CPU tests (5 Docker tests skip) pass on a tiny random-weight Qwen3.5-architecture model. Nothing has run on Qwen3.8-27B, nothing was rented or spent, and no number in the repo is a measurement.
 
 ## What exists (by plan step)
 
@@ -52,6 +52,10 @@ Findings worth your attention:
 | **Packaging** | `pyproject.toml`; a fresh virtual environment installs it, `thinktrim tune --dry-run` runs from another directory, 39 tests pass there. `Dockerfile.sandbox` and the container command exist but are **not built or run** (no Docker here). |
 
 Cost note: the whole-pipeline dry run now prices S4 at about $231 (92 GPU-h), against about $88 in the S0 estimate. The S0 figure assumed reduced search subsets (D13d); the dry run prices the full plan at the guessed 600 tok/s. Through G1 it shows $321 of the $500 budget before contingency. Both are guesses until the speed is measured.
+
+## Follow-up pass: TACO, pins, Docker, pre-flight (29 Nov 2026)
+
+See DECISIONS.md D21 and `docs/PREFLIGHT.md`. Short version: TACO conversion verified on real rows; GPU pins chosen from public sources (untested); Docker tests written but never run (no Docker); the pre-flight read found and fixed four real-run bugs and left three open issues (cost speed guess, batch-1 runtime far too slow for S9/S10, sandbox may be unavailable on a rented instance). Item 3 (llama.cpp Full-tier route) waits for the owner's D6 choice. Not pushed.
 
 ## Facts read from the public model files (not from running it)
 

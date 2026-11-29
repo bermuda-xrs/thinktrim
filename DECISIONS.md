@@ -94,6 +94,15 @@ The cutoff 2026-08-05 left 0 problems (the public dataset ends April 2025), so t
 
 The agent picked **2025-01-31** (the owner gave no date), the latest cutoff that keeps at least 100. These are the dataset's newest additions but they predate the model (released Aug 2026), so **they are not guaranteed unseen**: every G1/G2 report that uses LiveCodeBench carries that caveat. `configs/datasets.json` is set; the loader still stops if the loaded count is under 100.
 
+## D21 Follow-up pass (29 Nov 2026, after the owner's task list)
+
+- **Logic prompt changed (D16.6 asks for the exact text to be logged).** The Reasoning Gym verifier checks only the bare answer, so the logic prompt now is: `{question}` + blank line + `Put your final answer inside <answer></answer> tags.` (my wording, the card has none) and the checker extracts the tag. Math, code and card wording are unchanged.
+- **GPU pins** (`requirements-gpu.txt`, sources recorded, UNTESTED on a GPU): vllm 0.34.0, transformers 5.22.2, flash-linear-attention 0.6.0, causal-conv1d 1.7.0. CPU tests pass on torch 2.14.0 + transformers 5.22.2.
+- **TACO**: columns and the stdin shape verified on 6 real rows (reading them fetched 125.5 MB: the input_output column of one row group, about 44% of that 287 MB file, because Parquet cannot be read in smaller pieces); the call shape matches TACO's own harness; no real `fn_name` row seen.
+- **Docker**: not installed here; the five sandbox behaviour tests exist but have never run.
+- **Pre-flight findings** (`docs/PREFLIGHT.md`), fixed: identical samples from a shared vLLM seed, a batch size that would run out of memory, full-length logits in capture passes, special tokens in decoded answers. **Open, need the owner**: (B1) the 3,000 tokens/s cost assumption is probably 2 to 3 times too high; (B2) the batch-1 runtime is far too slow for S9 and S10 on the real model, so a batched steered generator (or vLLM steering, D13c) is needed first; (F4) a rented instance may not allow the code sandbox, so code checks might have to run elsewhere.
+- **D6 (Full-tier llama.cpp route) is not decided.** gcc, g++ and cmake are installed on this machine, so a build is possible. Waiting for the owner before any work on it.
+
 ## Status
 
 - 29 Nov 2026: S0 done. Code-first work: see reports/code_first_report.md; the owner's answers to its questions are D16. S1 on the instance not started. Pushed to the public repo bermuda-xrs/thinktrim.

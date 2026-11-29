@@ -209,7 +209,7 @@ def eval_runtime(ctx: Ctx, rt: ThinkTrimRuntime, its: list[dict], max_new: int, 
         for j in range(samples):
             out = rt.generate(P.prompt_ids(ctx.tok, it["question"], it["domain"]), max_new, sp["temperature"], sp["top_p"], sp["top_k"], ctx.seed + 1000 * i + j)
             think, ans, closed = P.split_response(ctx.tok, out["ids"])
-            ok.append(closed and checkers.check(it["domain"], ctx.tok.decode(ans), it))
+            ok.append(closed and checkers.check(it["domain"], P.decode_answer(ctx.tok, ans), it))
             tok_n.append(len(think))
         acc.append(float(np.mean(ok)))
     return np.array(acc), float(np.mean(tok_n))
@@ -224,7 +224,7 @@ def eval_full(ctx: Ctx, its: list[dict], max_tokens: int, samples: int = 1):
         ok = []
         for g in gens[i * samples:(i + 1) * samples]:
             think, ans, closed = P.split_response(ctx.tok, g.ids)
-            ok.append(closed and checkers.check(it["domain"], ctx.tok.decode(ans), it))
+            ok.append(closed and checkers.check(it["domain"], P.decode_answer(ctx.tok, ans), it))
             toks.append(len(think))
         acc.append(float(np.mean(ok)))
     return np.array(acc), float(np.mean(toks))
@@ -261,6 +261,13 @@ def plan(stage: str) -> Plan:
     }[stage]
 
 
+def _batch(model, max_total_tokens: int) -> int:
+    """HF batch size from the GPU memory left after loading the model (see tt.backends.hf_batch_size)."""
+    from tt.backends import hf_batch_size
+    free, _ = torch.cuda.mem_get_info()
+    return hf_batch_size(max_total_tokens, free / 1e9)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("stage", choices=STAGES)
@@ -280,7 +287,7 @@ def main(argv=None) -> int:
     model = load_real(a.model)
     info = json.loads((Path(__file__).resolve().parents[1] / "configs/model.json").read_text())
     boundary = json.loads((Path(__file__).resolve().parents[1] / "configs/boundary_tokens.json").read_text())["ids"]
-    ctx = Ctx(model, tok, HFBackend(model, info["eos_ids"], pad_id=info["eos_ids"][-1], batch_size=8), boundary, Path(a.work), a.seed, a.trials,
+    ctx = Ctx(model, tok, HFBackend(model, info["eos_ids"], pad_id=info["eos_ids"][-1], batch_size=_batch(model, val(load("generation.json"), "search_thinking_max_tokens") + 2048 + 2048)), boundary, Path(a.work), a.seed, a.trials,
               max_tokens=val(load("generation.json"), "search_thinking_max_tokens") + 2048)
     if a.stage == "s4-capture":
         s4_capture(ctx)

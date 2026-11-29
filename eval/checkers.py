@@ -168,7 +168,11 @@ def check_code(response: str, tests: list[dict], timeout: float = 10.0) -> bool:
 # ---- logic (Reasoning Gym built-in verifiers; training data only) --------------------------
 def check_logic(task: str, entry: dict, answer: str) -> bool:
     import reasoning_gym as rg
-    return float(rg.get_score_answer_fn(task)(answer, entry)) >= 1.0
+    from reasoning_gym.utils import extract_answer
+    extracted = extract_answer(answer)                    # Reasoning Gym verifies the bare answer, not the whole reply
+    if extracted is None:
+        return False
+    return float(rg.get_score_answer_fn(task)(extracted, entry)) >= 1.0
 
 
 def check(domain: str, response: str, item: dict) -> bool:
@@ -179,5 +183,5 @@ def check(domain: str, response: str, item: dict) -> bool:
     if domain == "code":
         return check_code(response, item["tests"])
     if domain == "logic":
-        return check_logic(item["task"], item["entry"], response.strip())
+        return check_logic(item["task"], item["entry"], response)
     raise ValueError(domain)

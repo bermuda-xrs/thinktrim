@@ -49,7 +49,7 @@ def sample_traces(backend, tok, items: list[dict], n: int, max_tokens: int, seed
     rows = []
     for p, (it, j), g in zip(prompts, meta, gens):
         think, ans, closed = P.split_response(tok, g.ids)
-        ok = closed and checkers.check(it["domain"], tok.decode(ans), it)
+        ok = closed and checkers.check(it["domain"], P.decode_answer(tok, ans), it)
         rows.append({"qid": it["id"], "domain": it["domain"], "trace": j, "prompt_ids": p, "think_ids": think, "answer_ids": ans,
                      "think_tokens": len(think), "finish": g.finish, "correct": bool(ok)})
     return rows
@@ -121,7 +121,7 @@ def main(argv=None) -> int:
         from transformers import AutoTokenizer
         tok, gen = AutoTokenizer.from_pretrained(a.model), load("generation.json")
         sp = json.loads((data / "train/splits.json").read_text())
-        backend = VLLMBackend(a.model, val(gen, "thinking_max_tokens") + 4096)
+        backend = VLLMBackend(a.model, val(gen, "thinking_max_tokens") + 10240)
         with open(data / "train/traces.jsonl", "w", encoding="utf-8") as f:
             for d in DOMAINS:
                 ids = set(sp[d]["fit"] + sp[d]["dev"])

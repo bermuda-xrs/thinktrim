@@ -35,7 +35,7 @@ def steered_eval(model, backend, tok, items: list[dict], vectors: dict, theta: d
     ok, think_toks, trunc, total = [], [], 0, 0
     for it, g in zip(meta, gens):
         think, ans, closed = P.split_response(tok, g.ids)
-        ok.append(closed and checkers.check(it["domain"], tok.decode(ans), it))
+        ok.append(closed and checkers.check(it["domain"], P.decode_answer(tok, ans), it))
         think_toks.append(len(think))
         trunc += g.finish == "length"
         total += len(g.ids)

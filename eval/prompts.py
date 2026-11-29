@@ -27,6 +27,11 @@ def prompt_ids(tok, question: str, domain: str, mode: str = "full") -> list[int]
     return tok(text, add_special_tokens=False)["input_ids"]
 
 
+def decode_answer(tok, ids: list[int]) -> str:
+    """Answer text for the checkers. Special tokens (<|im_end|> etc.) must not leak into exact-match verifiers."""
+    return tok.decode(ids, skip_special_tokens=True)
+
+
 def split_response(tok, ids: list[int]):
     """(think_ids, answer_ids, think_closed). Prompt already contains <think>, so ids start inside it."""
     end = tok.convert_tokens_to_ids("</think>")

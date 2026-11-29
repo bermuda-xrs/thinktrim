@@ -30,7 +30,7 @@ def settled_rows(backend, tok, traces: list[dict], items: dict, k: int = 10, see
         for (_, t, j, e), g in zip(group, gens):
             it = items[t["qid"]]
             rows.append({"qid": t["qid"], "trace": t["trace"], "k": j, "pos": len(t["prompt_ids"]) + e,
-                         "y": int(checkers.check(dom, tok.decode(g.ids), it))})
+                         "y": int(checkers.check(dom, P.decode_answer(tok, g.ids), it))})
     return rows
 
 

@@ -103,3 +103,22 @@ def test_hidden_at_matches_hf_hidden_states_and_running_mean(model):
     rm.add("g", got)
     rm.add("g", got)
     assert torch.allclose(rm.mean("g"), got.mean(1), atol=1e-5) and rm.count("g") == 4
+
+
+def test_steering_under_generate_counts_only_generated_positions(model):
+    """Gated steering inside HF generate(): the prompt is never steered, only fed-back generated tokens are."""
+    prompt = torch.tensor([[30, 31, 32, 33, 34, 35, 36, 37, START]] * 2)
+    with Steerer(model, vecs(model, [1]), gamma=1.0, mode="gated", boundary_ids=list(range(20, 300)), think_start=START, think_end=END) as st:
+        model.generate(prompt, attention_mask=torch.ones_like(prompt), max_new_tokens=6, do_sample=False, suppress_tokens=[2, END])
+    assert 0 < st.steered_positions <= 2 * 5          # 2 rows x at most 5 fed-back tokens; a steered prompt would give > 10
+
+
+def test_left_padding_does_not_change_greedy_output(model):
+    """Batched generation pads on the left; with the hybrid (linear-attention) layers the result must equal the unpadded run."""
+    p1, p2 = [30, 31, 32, 33, 34, 35], [40, 41, 42]
+    kw = dict(max_new_tokens=6, do_sample=False, suppress_tokens=[2])
+    solo = [model.generate(torch.tensor([p]), attention_mask=torch.ones(1, len(p), dtype=torch.long), **kw)[0, len(p):] for p in (p1, p2)]
+    ids = torch.tensor([p1, [0] * 3 + p2])
+    att = torch.tensor([[1] * 6, [0] * 3 + [1] * 3])
+    out = model.generate(ids, attention_mask=att, **kw)[:, 6:]
+    assert torch.equal(out[0], solo[0]) and torch.equal(out[1], solo[1])

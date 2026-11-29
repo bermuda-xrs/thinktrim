@@ -25,5 +25,5 @@ class ToyTok:
     def convert_tokens_to_ids(self, t):
         return {"<think>": 10, "</think>": 11}[t]
 
-    def decode(self, ids):
+    def decode(self, ids, skip_special_tokens=False):
         return "".join("</think>" if i == 11 else "<think>" if i == 10 else chr(33 + (i % 90)) for i in ids)

@@ -75,7 +75,7 @@ def make_server(tok, runtime, host: str = "127.0.0.1", port: int = 8000, model_n
                     state["phase"], state["ids"], state["sent"] = "content", [], ""
                     return None
                 state["ids"].append(token)
-                full = tok.decode(state["ids"])
+                full = tok.decode(state["ids"], skip_special_tokens=True)
                 if full.endswith("�"):                       # partial UTF-8 character: wait for the next token
                     return None
                 piece, state["sent"] = full[len(state["sent"]):], full

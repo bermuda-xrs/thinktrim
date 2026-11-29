@@ -21,7 +21,7 @@ def hidden_at(model, ids: torch.Tensor, layers: list[int], positions: list[int])
     for l in layers:
         handles.append(mods[l - 1].register_forward_hook(make(l)))
     try:
-        model(input_ids=ids, use_cache=False)
+        model(input_ids=ids, use_cache=False, logits_to_keep=1)      # logits for ALL positions would be T x 248,320 values (32 GB at T=65k)
     finally:
         for h in handles:
             h.remove()
