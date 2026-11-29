@@ -127,6 +127,9 @@ def _pack(model, tmp_path):
     return tmp_path
 
 
+JSON = {"Content-Type": "application/json"}
+
+
 def test_build_runtime_and_server(model, tmp_path):
     tok = ToyTok()
     rt = rload.build_runtime(model, tok, _pack(model, tmp_path))
@@ -138,16 +141,16 @@ def test_build_runtime_and_server(model, tmp_path):
     try:
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
         body = json.dumps({"messages": [{"role": "user", "content": "hello"}], "max_tokens": 6})
-        c.request("POST", "/v1/chat/completions", body)
+        c.request("POST", "/v1/chat/completions", body, JSON)
         r = c.getresponse()
         j = json.loads(r.read())
         assert r.status == 200 and j["choices"][0]["message"]["role"] == "assistant" and "thinktrim" in j
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
-        c.request("POST", "/v1/chat/completions", json.dumps({"messages": [{"role": "user", "content": "hello"}], "max_tokens": 6, "stream": True}))
+        c.request("POST", "/v1/chat/completions", json.dumps({"messages": [{"role": "user", "content": "hello"}], "max_tokens": 6, "stream": True}), JSON)
         text = c.getresponse().read().decode()
         assert text.rstrip().endswith("data: [DONE]") and "chat.completion.chunk" in text
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
-        c.request("POST", "/v1/chat/completions", "not json")
+        c.request("POST", "/v1/chat/completions", "not json", JSON)
         assert c.getresponse().status == 400
     finally:
         srv.shutdown()
@@ -186,3 +189,33 @@ def test_simulated_two_weeks_with_biased_judge():
     assert np.mean(loss_off) > 3.0                                           # without the guardrail the biased judge does harm
     assert all(r["acc_v0"] - r["true_acc"] <= 1.0 for r in on)               # with it, no harmful update survives
     assert sum(r["rejected"] for r in on) >= len(on)                         # and it did reject some
+
+
+def test_server_input_limits(model, tmp_path):
+    tok = ToyTok()
+    rt = rload.build_runtime(model, tok, _pack(model, tmp_path))
+    seen = []
+    real = rt.generate
+    rt.generate = lambda prompt, max_t, *a, **k: (seen.append(max_t), real(prompt, 2, *a, **k))[1]
+    srv = server.make_server(tok, rt, port=0, api_key="k", max_tokens_cap=3, max_body=500)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ok = json.dumps({"messages": [{"role": "user", "content": "hi"}], "max_tokens": 999})
+
+    def post(body, headers):
+        c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=60)
+        c.request("POST", "/v1/chat/completions", body, headers)
+        r = c.getresponse()
+        r.read()
+        return r.status
+    try:
+        auth = {**JSON, "Authorization": "Bearer k"}
+        assert post(ok, JSON) == 401                                         # no key
+        assert post(ok, {**auth, "Origin": "http://evil.example"}) == 403    # a web page on another site
+        assert post(ok, {"Authorization": "Bearer k", "Content-Type": "text/plain"}) == 415
+        assert post("x" * 600, auth) == 413                                  # body cap
+        for bad in ('{"messages": [], "max_tokens": 5}', '{"messages": [{"role": "user", "content": "a"}], "max_tokens": 0}',
+                    '{"messages": [{"role": "user", "content": "a"}], "temperature": 9}'):
+            assert post(bad, auth) == 400
+        assert post(ok, auth) == 200 and seen == [3]                         # 999 clamped to the cap
+    finally:
+        srv.shutdown()
