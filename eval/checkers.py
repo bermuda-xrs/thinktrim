@@ -59,8 +59,9 @@ def extract_code(text: str) -> str | None:
 
 def sandbox_prefix() -> list[str] | None:
     if sys.platform.startswith("linux") and shutil.which("unshare"):
-        if subprocess.run(["unshare", "-rn", "true"], capture_output=True).returncode == 0:
-            return ["unshare", "-rn"]
+        for flags in (["-rnpf", "--kill-child"], ["-rn"]):    # prefer a PID namespace: every descendant dies with the job
+            if subprocess.run(["unshare", *flags, "true"], capture_output=True).returncode == 0:
+                return ["unshare", *flags]
     return None
 
 
@@ -78,7 +79,7 @@ def _limits():
 
 
 def _run(code: str, stdin: str, timeout: float) -> tuple[bool, str]:
-    """Runs model-written code: empty environment (no tokens/keys), temp cwd, rlimits, own process group
+    """Runs model-written code: empty environment (no tokens/keys), temp cwd, rlimits (no NPROC: it can fail spuriously for a shared uid; the PID namespace covers runaway forks), own process group
     killed on timeout, and no network where `unshare -rn` works. This is NOT a full sandbox (no filesystem
     isolation): on the instance, run the whole job in a container or under bubblewrap as an unprivileged user (TODO S2)."""
     if not sandbox_ok():
@@ -99,7 +100,11 @@ def _run(code: str, stdin: str, timeout: float) -> tuple[bool, str]:
                 os.killpg(p.pid, signal.SIGKILL)
             else:
                 p.kill()
-            p.communicate()
+            try:                                   # bounded drain: a descendant that escaped the group could hold the pipes open
+                p.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                p.stdout.close(), p.stderr.close(), p.stdin.close()
+                p.wait(timeout=5)
             return False, "timeout"
         return p.returncode == 0, out
 
