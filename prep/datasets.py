@@ -82,6 +82,41 @@ def math_train():
             for i, r in enumerate(d) if extract_boxed(r["solution"])]
 
 
+def taco_row(r: dict, max_tests: int = 10) -> dict | None:
+    """One TACO record -> our format, or None if it has no usable tests. input_output is a JSON string {inputs, outputs, fn_name?}.
+    TODO verify the call-style argument shape on the first real run."""
+    try:
+        io = json.loads(r["input_output"])
+        ins, outs, fn = io["inputs"], io["outputs"], io.get("fn_name")
+    except Exception:
+        return None
+    if not ins or len(ins) != len(outs):
+        return None
+    join = lambda x: x if isinstance(x, str) else "\n".join(map(str, x))
+    tests = [({"type": "call", "fn": fn, "args": a if isinstance(a, list) else [a],
+               "expected": o[0] if isinstance(o, list) and len(o) == 1 else o}
+              if fn else {"type": "stdin", "input": join(a), "output": join(o)})
+             for a, o in list(zip(ins, outs))[:max_tests]]
+    q = r["question"] + (f"\n\nStarter code:\n{r['starter_code']}" if r.get("starter_code") else "")
+    return {"domain": "code", "question": q, "tests": tests, "meta": {"difficulty": r.get("difficulty")}}
+
+
+def taco_train(max_tests: int = 10, limit: int | None = None):
+    """TACO train parquet (ALL/train-*), apache-2.0. Columns from the dataset card: TODO verify on first run."""
+    import pandas as pd
+    from huggingface_hub import hf_hub_download, list_repo_files
+    files = sorted(f for f in list_repo_files("BAAI/TACO", repo_type="dataset") if f.startswith("ALL/train-") and f.endswith(".parquet"))
+    rows = []
+    for f in files:
+        for r in pd.read_parquet(hf_hub_download("BAAI/TACO", f, repo_type="dataset")).to_dict("records"):
+            row = taco_row(r, max_tests)
+            if row:
+                rows.append({"id": f"taco-{len(rows)}", **row})
+                if limit and len(rows) >= limit:
+                    return rows
+    return rows
+
+
 def logic_train(n: int, tasks: list[str], seed: int = 0):
     import reasoning_gym as rg
     per = max(1, n // len(tasks))
@@ -92,7 +127,7 @@ def logic_train(n: int, tasks: list[str], seed: int = 0):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "data"))
-    ap.add_argument("--only", default="math500,aime,lcb,math_train,logic_train")
+    ap.add_argument("--only", default="math500,aime,lcb,math_train,taco,logic_train")
     add_dry_run(ap)
     a = ap.parse_args(argv)
     cfg = load("datasets.json")
@@ -100,7 +135,7 @@ def main(argv=None) -> int:
         show(Plan("S2.1/S3.1 dataset preparation (network + CPU, no GPU)",
                   [f"fetch {k}: {v.get('id', v.get('package'))}" for k, v in {**cfg['eval'], **cfg['train']}.items()] +
                   ["LCB window: " + str(cfg["lcb_window"]["status"]),
-                   "TACO code training set: loader not written yet (TODO S3.1, schema check first)"]))
+                   "TACO: parquet columns from the dataset card (unverified until the first run)"]))
         return 0
     out, only = Path(a.out), a.only.split(",")
     after = cfg["lcb_window"]["after_date"]
@@ -116,10 +151,10 @@ def main(argv=None) -> int:
             sys.exit(f"STOP (owner rule): only {len(rows)} LiveCodeBench problems after {after}; fewer than 100. Tell the owner and wait.")
     if "math_train" in only:
         _write(math_train(), out / "train/math_all.jsonl")
+    if "taco" in only:
+        _write(taco_train(), out / "train/code_all.jsonl")
     if "logic_train" in only:
         tasks = cfg["train"]["logic"]["tasks"]
-        if not isinstance(tasks, list):
-            sys.exit("TODO: choose Reasoning Gym task list in configs/datasets.json")
         _write(logic_train(500, tasks), out / "train/logic_all.jsonl")
     return 0
 

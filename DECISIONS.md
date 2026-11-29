@@ -54,7 +54,7 @@ Owner answers, recorded 29 Nov 2026. Source: owner's reply to reports/S0_questio
 4. **G1 wording:** (a) lite - token cap >= +3 points with CI excluding zero; (b) lite vs the effort setting is non-inferior: point >= -1 and lower 95% bound >= -2.5; (c) tokens: mean thinking tokens at or below the effort setting (point estimate), and the upper 95% bound of the token ratio at most 5% above it. (`eval/stats.py: g1`.)
 5. **Early-exit harm:** 1% of the questions that were right without early exit. Also report how many questions early exit turned from wrong to right. (`probes/early_exit.py`.)
 6. **Answer prompts:** the model card's wording wherever it has one; mine only where it has none; same prompt text for every method. Exact text in use (from `configs/generation.json`):
-   - math (card wording, "Please reason step by step, and put your final answer within oxed{}."): `{question}` + blank line + `Please reason step by step, and put your final answer within oxed{}.` The blank-line layout is mine; the card gives only the sentence.
+   - math (card wording, "Please reason step by step, and put your final answer within \boxed{}."): `{question}` + blank line + `Please reason step by step, and put your final answer within \boxed{}.` The blank-line layout is mine; the card gives only the sentence.
    - code (mine, the card has none): `{question}` + blank line + `Write a complete Python 3 solution. Put the final program in a single ```python code block.`
    - logic (mine, the card has none): `{question}` unchanged.
    - multiple choice: unused (GPQA dropped).
@@ -67,6 +67,10 @@ Owner answers, recorded 29 Nov 2026. Source: owner's reply to reports/S0_questio
 - Any number that needs real results stays a marked TODO in configs/ (`status` starts with TODO). Nothing is claimed to work until it has run on the real model.
 - The vast.ai terms in D2 (budgets, session cap, backups, idle stop) stay in force for when the GPU work starts. The instance and SSH command are no longer expected now.
 - No push to GitHub yet (the public repo `bermuda-xrs/thinktrim` exists and is empty).
+
+## D17 GPU unavailable (owner, 29 Nov 2026)
+
+The vast.ai rental failed (card password forgotten), so no GPU for now. Continue code-first: finish everything that can be written and CPU-tested, test on the real model later. D15 and the D2 spending rules still apply when GPU work starts.
 
 ## Status
 

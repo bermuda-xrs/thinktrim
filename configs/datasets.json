@@ -9,8 +9,8 @@
   },
   "train": {
     "math": {"id": "EleutherAI/hendrycks_math", "note": "train split, all subjects"},
-    "code": {"id": "BAAI/TACO", "note": "may be script-based; check"},
-    "logic": {"package": "reasoning-gym", "tasks": "TODO_OWNER_OR_AGENT: choose logic task list with built-in verifiers"}
+    "code": {"id": "BAAI/TACO", "note": "parquet files ALL/train-*.parquet (apache-2.0); columns from the dataset card, TODO verify on first run"},
+    "logic": {"package": "reasoning-gym", "tasks": ["knights_knaves", "propositional_logic", "syllogism", "zebra_puzzles", "circuit_logic", "aiw", "self_reference"], "status": "DEFAULT chosen by the build agent: all 7 tasks in Reasoning Gym's 'logic' category (each has a built-in verifier). Owner may change."}
   },
   "lcb_window": {
     "after_date": "2026-08-05",

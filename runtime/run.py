@@ -15,6 +15,11 @@ from steer.hooks import Steerer
 from tt.modelutil import decoder_layers
 
 
+def _scalar(x) -> float:
+    """safetensors stores scalars as 1-element arrays."""
+    return float(np.asarray(x).reshape(-1)[0])
+
+
 class ThinkTrimRuntime:
     def __init__(self, model, ids: dict, tensors: dict, theta: dict, lp: int, ls: int, boundary_ids):
         """ids: think_start, think_end, end_marker (token ids of "\\n</think>\\n\\n"), eos (list).
@@ -23,13 +28,13 @@ class ThinkTrimRuntime:
         self.boundary = set(int(b) for b in boundary_ids)
         la, lb = theta["la"], theta["lb"]
         self.vectors = {l: torch.as_tensor(tensors[f"s_hat.{l}"]) for l in range(la, lb + 1)}
-        self.scales = {l: float(tensors[f"m.{l}"]) for l in range(la, lb + 1)}
-        self.diff = {"w": np.asarray(tensors["diff_w"]), "b": float(tensors["diff_b"])}
-        self.exit = EarlyExit(tensors["settled_u"], float(tensors["settled_c"]), theta["tau"], theta["k_min"])
+        self.scales = {l: _scalar(tensors[f"m.{l}"]) for l in range(la, lb + 1)}
+        self.diff = {"w": np.asarray(tensors["diff_w"]), "b": _scalar(tensors["diff_b"])}
+        self.exit = EarlyExit(tensors["settled_u"], _scalar(tensors["settled_c"]), theta["tau"], theta["k_min"])
 
     @torch.no_grad()
     def generate(self, prompt: list[int], max_new_tokens: int, temperature: float = 0.0, top_p: float = 0.95,
-                 top_k: int = 20, seed: int = 0) -> dict:
+                 top_k: int = 20, seed: int = 0, on_token=None) -> dict:
         m, ids = self.model, self.ids
         layers, cap = decoder_layers(m), {}
         gen = torch.Generator().manual_seed(seed)
@@ -49,6 +54,8 @@ class ThinkTrimRuntime:
                 for _ in range(max_new_tokens):
                     tok = forced.pop(0) if forced else self._sample(logits, temperature, top_p, top_k, gen)
                     out_ids.append(tok)
+                    if on_token:
+                        on_token(tok)
                     if tok in ids["eos"]:
                         break
                     out = m(input_ids=torch.tensor([[tok]]), past_key_values=past, use_cache=True)

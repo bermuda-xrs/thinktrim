@@ -1,6 +1,6 @@
 # Code-first report: S1–S4 code (and later stages that need no results)
 
-29 Nov 2026. **Summary:** code for S1–S4 is written and its 113 CPU tests pass on a tiny random-weight Qwen3.5-architecture model. Nothing has run on Qwen3.8-27B, nothing was rented or spent, and no number in the repo is a measurement.
+29 Nov 2026. **Summary:** code for S1–S4 is written and its CPU tests (see below for the count) pass on a tiny random-weight Qwen3.5-architecture model. Nothing has run on Qwen3.8-27B, nothing was rented or spent, and no number in the repo is a measurement.
 
 ## What exists (by plan step)
 
@@ -15,6 +15,26 @@
 | Later, no results needed | `probes/`, `runtime/run.py` + `pack.py`, `endless/` | probes, early-exit rule, runtime equals HF generate at γ=0, checksum refusal, scheduler (two simulated weeks: never outside a window), guardrail, log store | OpenAI-compatible server, llama.cpp patch (D6), Endless shadow comparison/update pipeline |
 
 Every GPU script supports `--dry-run` (plan, estimated time, cost; unmeasured inputs are listed).
+
+## Added after the GPU rental failed (D17)
+
+| Plan step | Code | CPU-tested |
+|---|---|---|
+| S3.1 | TACO loader, default logic tasks (the 7 Reasoning Gym "logic" tasks, my default) | dry-run only; columns unverified |
+| S5, S9.3 | `eval/gates.py`: matched token cap, nearest effort level, G1/G2 report text | yes (synthetic) |
+| S6.1 | `steer/gated.py`: direction and boundary size from labelled traces, domains pooled with equal weight | tiny model |
+| S7.1, S8.1-S8.4 | `probes/features.py`, `probes/s8.py`: probe features, forced-end labels, retrain rule | tiny model, real tokenizer |
+| S9.1 | `tt/pipeline.py`: all stages, `--dry-run` cost table, `--run` stops at gates until `--approved G1` | gate logic with fake stages. Stages S6 to S10 have no end-to-end CLI yet; `--run` stops there |
+| S10 | `tune/s10_joint.py`: search, presets, report cards | synthetic evaluate |
+| S11.1-S11.4 | `runtime/load.py`, `runtime/server.py` (OpenAI-style, streaming), `tt/cli.py` | tiny model over real HTTP |
+| S11.6 | `docs/USER_GUIDE.md` | n/a |
+| S13.6-S13.9 | `endless/update.py`, `endless/simulate.py` | toy two-week simulation |
+
+Findings worth your attention:
+- **Guardrail gap.** Accepting many small steps that each pass can add up to a loss no single step shows. I added a second check against the original version (point >= -1, lower bound >= -2.5). This is **not in D11**; it is a proposal. Say if you want it removed.
+- **Plan inconsistency.** Component G says keep only settings within 1 point of full thinking, but the Fast preset allows 3. Presets are picked from the whole Pareto front; the 1-point set is reported separately.
+- **Simulation.** In a toy world where a judge credits short wrong answers, the unguarded updates lost 2 to 13 points of true accuracy (mean 5.8 over 4 seeds); with the guardrail the loss stayed at or under 0.4 and every run rejected updates. It is a toy and says nothing about the real system.
+- **Still not written:** a llama.cpp patch for the Full tier (D6 deferred), end-to-end CLIs for S6 to S10, IFEval and chat side-effect checks (S12.2), Endless rating UI and shadow-run job (the update logic exists).
 
 ## Facts read from the public model files (not from running it)
 

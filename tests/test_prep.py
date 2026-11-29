@@ -48,3 +48,15 @@ def test_label_trace_with_real_tokenizer():
     ids = tok("Compute 2+2=4.\n\nWait, let me check that.\n\nAlternatively, count.\n\nDone", add_special_tokens=False)["input_ids"]
     out = segment.label_trace(tok, ids, b)
     assert [o["label"] for o in out] == ["execution", "reflection", "transition"]
+
+
+def test_taco_row_conversion():
+    from prep.datasets import taco_row
+    stdin = taco_row({"question": "Add.", "starter_code": "", "difficulty": "EASY",
+                      "input_output": json.dumps({"inputs": ["1 2\n", ["3", "4"]], "outputs": ["3\n", ["7"]]})})
+    assert stdin["tests"][0] == {"type": "stdin", "input": "1 2\n", "output": "3\n"}
+    assert stdin["tests"][1] == {"type": "stdin", "input": "3\n4", "output": "7"}
+    call = taco_row({"question": "Q", "starter_code": "def f(x): ...", "input_output": json.dumps({"inputs": [[1, 2]], "outputs": [[3]], "fn_name": "f"})})
+    assert call["tests"] == [{"type": "call", "fn": "f", "args": [1, 2], "expected": 3}] and "Starter code:" in call["question"]
+    assert taco_row({"question": "Q", "input_output": "not json"}) is None
+    assert taco_row({"question": "Q", "input_output": json.dumps({"inputs": [], "outputs": []})}) is None
