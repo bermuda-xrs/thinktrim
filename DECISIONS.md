@@ -72,6 +72,10 @@ Owner answers, recorded 29 Nov 2026. Source: owner's reply to reports/S0_questio
 
 The vast.ai rental failed (card password forgotten), so no GPU for now. Continue code-first: finish everything that can be written and CPU-tested, test on the real model later. D15 and the D2 spending rules still apply when GPU work starts.
 
+## D18 Endless guardrail: extra check kept (owner, 29 Nov 2026)
+
+Besides the D11 rule against the previous version, every update is also tested against the ORIGINAL version (v0): point >= -1 and lower 95% bound >= -2.5 (endless/update.py try_update, cumulative=True). Reason: many small accepted steps can add up to a loss no single step shows.
+
 ## Status
 
 - 29 Nov 2026: S0 done. Code-first work: see reports/code_first_report.md; the owner's answers to its questions are D16. S1 on the instance not started. Pushed to the public repo bermuda-xrs/thinktrim.
