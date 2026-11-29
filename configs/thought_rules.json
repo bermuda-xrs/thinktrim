@@ -1,0 +1,5 @@
+{
+  "_note": "Component B keyword rules (SEAL-style), case-insensitive. Order: reflection, then transition, else execution. TODO S3.8: hand-check 200 labels (>= 85% agreement) and extend.",
+  "reflection": {"startswith": ["wait"], "contains": ["make sure", "let me check"]},
+  "transition": {"startswith": ["alternatively"], "contains": ["another approach"]}
+}

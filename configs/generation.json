@@ -1,0 +1,25 @@
+{
+  "sampling": {
+    "temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0,
+    "presence_penalty": 0.0, "repetition_penalty": 1.0,
+    "status": "VERIFIED_FROM_MODEL_CARD (thinking mode, README + generation_config.json), 29 Nov 2026. D9: used everywhere incl. trace sampling."
+  },
+  "thinking_max_tokens": {
+    "value": 262144,
+    "status": "CARD_RECOMMENDED (D10 says raise to the card value). OWNER_QUESTION: worst-case cost per runaway trace is huge; confirm a practical cap before any GPU run."
+  },
+  "answer_max_tokens": {"value": 131072, "status": "CARD_RECOMMENDED"},
+  "cap_answer_max_tokens": {"value": 2048, "status": "PLAN S2.4"},
+  "truncation_alert_rate": {"value": 0.02, "status": "OWNER_DECISION D10: tell owner before continuing if exceeded on any benchmark (full thinking)"},
+  "samples": {"aime": 16, "default": 4, "status": "OWNER_DECISION D11"},
+  "token_caps": [1000, 2000, 4000, 8000],
+  "token_cap_method": "truncate a full-thinking trace at N thinking tokens, insert end-of-thinking, generate the answer only (statistically identical to a live cap)",
+  "effort_levels": {"values": ["xhigh", "medium", "low"], "default": "xhigh", "note": "Template: xhigh and low add a system sentence; medium adds nothing. xhigh (default) == full thinking."},
+  "prompt_templates": {
+    "math": "{question}\n\nPlease reason step by step, and put your final answer within \\boxed{{}}.",
+    "code": "{question}\n\nWrite a complete Python 3 solution. Put the final program in a single ```python code block.",
+    "mc": "{question}\n\nThink step by step, then finish with 'Answer: X' where X is the letter of your choice.",
+    "logic": "{question}",
+    "status": "DESIGN_CHOICE of the build agent (not from the plan); owner may change."
+  }
+}

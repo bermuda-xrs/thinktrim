@@ -1,0 +1,10 @@
+{
+  "_note": "Search ranges. Layer range follows S4.4 (40%-80% of depth). Every other range is a TODO placeholder until the first sweep shows what is coherent.",
+  "layer_depth_frac": {"lo": 0.4, "hi": 0.8, "status": "PLAN S4.4"},
+  "lite_gamma": {"lo": 0.0, "hi": 3.0, "status": "TODO_MEASURE (multiplier on the raw constant vector v)"},
+  "gamma_min": {"lo": 0.0, "hi": 1.0, "status": "TODO_MEASURE (fraction of typical activation size m_l)"},
+  "gamma_max": {"lo": 0.0, "hi": 1.5, "status": "TODO_MEASURE"},
+  "tau": {"lo": 0.5, "hi": 0.99, "status": "TODO_MEASURE"},
+  "k_min": {"lo": 1, "hi": 8, "status": "plan start value 3"},
+  "search": {"trials": 75, "dev_questions": 200, "samples": 1, "rerun_top": 5, "rerun_samples": 4, "status": "PLAN S4.5 (D13d allows smaller subsets / lower cap; record in RUNLOG)"}
+}

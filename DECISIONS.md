@@ -46,6 +46,14 @@ Owner answers, recorded 29 Nov 2026. Source: owner's reply to reports/S0_questio
 
 - Repo: `C:\thinktrim` (outside OneDrive), git. In git: code, configs, reports, small summary files only. Traces, checkpoints and model weights stay on the instance; `.gitignore` covers the rest.
 
+## D15 Code-first mode (owner, 29 Nov 2026) — supersedes the GPU workflow for now
+
+- No GPU rented, nothing spent. Write all code for S1-S4 (and later stages where it needs no results); test on CPU with a tiny random-weight model built from the real Qwen3.8-27B config (4 layers, hidden 64, same 3:1 linear/full pattern). Those tests check that code runs; they measure nothing.
+- Every GPU run is one script with `--dry-run` (prints plan, estimated time, cost).
+- Any number that needs real results stays a marked TODO in configs/ (`status` starts with TODO). Nothing is claimed to work until it has run on the real model.
+- The vast.ai terms in D2 (budgets, session cap, backups, idle stop) stay in force for when the GPU work starts. The instance and SSH command are no longer expected now.
+- No push to GitHub yet (the public repo `bermuda-xrs/thinktrim` exists and is empty).
+
 ## Status
 
-- 29 Nov 2026: S0.3 done. S0.4/S0.5 in reports/S0_plan_S1-S4.md. S1 waiting for the SSH command.
+- 29 Nov 2026: S0 done. Code-first work: see reports/code_first_report.md. S1 on the instance not started.

@@ -1,0 +1,17 @@
+# GPU instance packages (S1.2). NOT INSTALLED OR TESTED ANYWHERE YET. TODO: pin exact versions after the first successful install
+# on the instance, then freeze to requirements-gpu.lock (R6). CPU tests ran on torch 2.15.0+cpu, transformers 5.24.1 (see requirements-cpu.lock);
+# the model card was written against transformers 5.8.0.dev0.
+torch
+transformers>=5.8
+vllm                    # TODO: a version that supports Qwen3.5/3.8 hybrid layers; check its release notes
+flash-linear-attention  # Gated DeltaNet kernels (transformers falls back to a slow reference path without it)
+causal-conv1d
+optuna
+scikit-learn
+numpy
+math-verify
+reasoning-gym
+gguf
+safetensors
+datasets
+huggingface_hub

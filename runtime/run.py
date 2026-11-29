@@ -1,0 +1,81 @@
+"""Full-tier runtime algorithm of plan Section 3 (batch size 1, Hugging Face + hooks).
+
+difficulty probe at the last prompt token -> gamma(q); gated steering at boundary tokens inside <think>;
+settled probe at boundaries -> early exit (append end-of-thinking); answer generated unsteered.
+CPU-tested on a tiny random model only. The OpenAI-compatible server and the llama.cpp route (S11.2/S11.3, D6) are NOT written.
+"""
+from __future__ import annotations
+
+import numpy as np
+import torch
+
+from probes.early_exit import EarlyExit
+from probes.train import gamma_for, p_hard
+from steer.hooks import Steerer
+from tt.modelutil import decoder_layers
+
+
+class ThinkTrimRuntime:
+    def __init__(self, model, ids: dict, tensors: dict, theta: dict, lp: int, ls: int, boundary_ids):
+        """ids: think_start, think_end, end_marker (token ids of "\\n</think>\\n\\n"), eos (list).
+        tensors: s_hat.{l}, m.{l}, diff_w, diff_b, settled_u, settled_c. theta: la, lb, gamma_min, gamma_max, tau, k_min."""
+        self.model, self.ids, self.theta, self.lp, self.ls = model, ids, theta, lp, ls
+        self.boundary = set(int(b) for b in boundary_ids)
+        la, lb = theta["la"], theta["lb"]
+        self.vectors = {l: torch.as_tensor(tensors[f"s_hat.{l}"]) for l in range(la, lb + 1)}
+        self.scales = {l: float(tensors[f"m.{l}"]) for l in range(la, lb + 1)}
+        self.diff = {"w": np.asarray(tensors["diff_w"]), "b": float(tensors["diff_b"])}
+        self.exit = EarlyExit(tensors["settled_u"], float(tensors["settled_c"]), theta["tau"], theta["k_min"])
+
+    @torch.no_grad()
+    def generate(self, prompt: list[int], max_new_tokens: int, temperature: float = 0.0, top_p: float = 0.95,
+                 top_k: int = 20, seed: int = 0) -> dict:
+        m, ids = self.model, self.ids
+        layers, cap = decoder_layers(m), {}
+        gen = torch.Generator().manual_seed(seed)
+        steer = Steerer(m, self.vectors, gamma=0.0, mode="gated", scales=self.scales, boundary_ids=self.boundary,
+                        think_start=ids["think_start"], think_end=ids["think_end"])
+        self.exit.reset()
+        with steer:                                     # registered first, so probes below see steered activations
+            hs = [layers[self.lp - 1].register_forward_hook(lambda mod, a, o: cap.__setitem__("lp", (o[0] if isinstance(o, tuple) else o)[0, -1].float().numpy())),
+                  layers[self.ls - 1].register_forward_hook(lambda mod, a, o: cap.__setitem__("ls", (o[0] if isinstance(o, tuple) else o)[0, -1].float().numpy()))]
+            try:
+                out = m(input_ids=torch.tensor([prompt]), use_cache=True)            # prefill: never steered in gated mode
+                ph = p_hard(cap["lp"], self.diff)
+                steer.gamma = gamma_for(ph, self.theta["gamma_min"], self.theta["gamma_max"])
+                past, logits = out.past_key_values, out.logits[0, -1]
+                in_think = self._open(prompt)
+                out_ids, forced, early, k = [], [], False, 0
+                for _ in range(max_new_tokens):
+                    tok = forced.pop(0) if forced else self._sample(logits, temperature, top_p, top_k, gen)
+                    out_ids.append(tok)
+                    if tok in ids["eos"]:
+                        break
+                    out = m(input_ids=torch.tensor([[tok]]), past_key_values=past, use_cache=True)
+                    past, logits = out.past_key_values, out.logits[0, -1]
+                    if tok == ids["think_end"]:
+                        in_think = False
+                    elif in_think and tok in self.boundary and not early:
+                        k += 1
+                        if self.exit.update(cap["ls"]):
+                            early, forced = True, list(ids["end_marker"])
+            finally:
+                for h in hs:
+                    h.remove()
+        return {"ids": out_ids, "early_exit": early, "gamma": steer.gamma, "p_hard": ph, "thoughts": k}
+
+    def _open(self, prompt):
+        s, e = self.ids["think_start"], self.ids["think_end"]
+        ls = max((i for i, t in enumerate(prompt) if t == s), default=-1)
+        le = max((i for i, t in enumerate(prompt) if t == e), default=-1)
+        return ls > le
+
+    @staticmethod
+    def _sample(logits, temperature, top_p, top_k, gen) -> int:
+        if temperature <= 0:
+            return int(logits.argmax())
+        p = torch.softmax(logits / temperature, -1)
+        v, i = p.topk(min(top_k, p.numel()))
+        keep = (v.cumsum(0) - v) < top_p
+        v = v * keep
+        return int(i[torch.multinomial(v / v.sum(), 1, generator=gen)])

@@ -1,0 +1,33 @@
+"""Local log store (S13.1): SQLite, logging can be switched off, one call deletes everything. Data never leaves the machine (R9)."""
+from __future__ import annotations
+
+import sqlite3
+import time
+
+
+class LogStore:
+    def __init__(self, path=":memory:", enabled: bool = True):
+        self.enabled = enabled
+        self.db = sqlite3.connect(path)
+        self.db.execute("create table if not exists log(id integer primary key, ts real, question text, answer text,"
+                        " think_tokens integer, preset text, pack_version text, correct integer, length_rating text)")
+
+    def add(self, question, answer, think_tokens, preset, pack_version) -> int | None:
+        if not self.enabled:
+            return None
+        cur = self.db.execute("insert into log(ts,question,answer,think_tokens,preset,pack_version) values(?,?,?,?,?,?)",
+                              (time.time(), question, answer, think_tokens, preset, pack_version))
+        self.db.commit()
+        return cur.lastrowid
+
+    def rate(self, row_id: int, correct: bool, length: str) -> None:
+        assert length in ("too short", "fine", "too long")
+        self.db.execute("update log set correct=?, length_rating=? where id=?", (int(correct), length, row_id))
+        self.db.commit()
+
+    def count(self) -> int:
+        return self.db.execute("select count(*) from log").fetchone()[0]
+
+    def delete_all(self) -> None:
+        self.db.execute("delete from log")
+        self.db.commit()

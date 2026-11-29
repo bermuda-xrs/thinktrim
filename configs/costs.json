@@ -1,0 +1,14 @@
+{
+  "_note": "Entries whose status starts with TODO are unmeasured placeholders taken from reports/S0_plan_S1-S4.md. Dry-run output labels them 'unmeasured'. Replace with measurements; nothing here is a result.",
+  "rate_usd_per_gpu_h": {"value": 2.5, "status": "TODO_OWNER: actual vast.ai $/h (assumed)"},
+  "vllm_tok_per_s": {"value": 3000, "status": "TODO_MEASURE in S1/S2 (guess, batched decode)"},
+  "hf_steered_tok_per_s": {"value": 600, "status": "TODO_MEASURE in S4 (D13a) (guess)"},
+  "straggler_factor": {"value": 1.5, "status": "TODO_MEASURE (guess)"},
+  "limits": {
+    "setup_usd": 60,
+    "through_g1_usd": 500,
+    "session_usd": 80,
+    "stage_overrun_pct": 30,
+    "status": "OWNER_DECISION D2"
+  }
+}

@@ -20,3 +20,11 @@ __pycache__/
 # secrets
 *.pem
 id_*
+
+# local env and big/instance-only files
+.venv/
+results/**/*.jsonl
+results/**/*.pt
+configs/upstream/tokenizer.json
+configs/upstream/README.md
+.pytest_cache/

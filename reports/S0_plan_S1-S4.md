@@ -1,5 +1,7 @@
 # S0.4 / S0.5 — plan and cost estimate for S1–S5
 
+> Update 29 Nov 2026 (D15): GPU work is paused; the code is written and CPU-tested first. The estimate below is still the one to use when GPU work starts. See reports/code_first_report.md.
+
 29 Nov 2026. **Every number below is a planning guess, not a measurement.** Qwen3.8-27B is not yet inspected, and H100 throughput and the vast.ai rate are not yet known. I will replace the guesses with measurements during S1/S2 and report the changes.
 
 ## Assumptions (please correct)

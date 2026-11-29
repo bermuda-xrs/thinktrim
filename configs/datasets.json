@@ -1,0 +1,19 @@
+{
+  "_note": "Hugging Face dataset ids confirmed to EXIST on 29 Nov 2026 (public API). Field names and loading are NOT verified: S2.1/S3.1 on the instance must check them (TODO).",
+  "eval": {
+    "math500": {"id": "HuggingFaceH4/MATH-500"},
+    "aime2024": {"id": "Maxwell-Jia/AIME_2024"},
+    "aime2025": {"id": "opencompass/AIME2025", "alt": "MathArena/aime_2025"},
+    "lcb": {"id": "livecodebench/code_generation_lite", "note": "script-based dataset; datasets>=4 cannot load it. Download the jsonl files (test*.jsonl) with hf_hub_download and filter on contest_date."},
+    "ifeval": {"id": "google/IFEval"}
+  },
+  "train": {
+    "math": {"id": "EleutherAI/hendrycks_math", "note": "train split, all subjects"},
+    "code": {"id": "BAAI/TACO", "note": "may be script-based; check"},
+    "logic": {"package": "reasoning-gym", "tasks": "TODO_OWNER_OR_AGENT: choose logic task list with built-in verifiers"}
+  },
+  "lcb_window": {
+    "after_date": null,
+    "status": "TODO D4: model card gives no training cutoff; fallback = model release date. HF repo createdAt = 2026-08-05 (proxy, confirm). If fewer than ~100 problems remain: STOP and tell owner the count."
+  }
+}

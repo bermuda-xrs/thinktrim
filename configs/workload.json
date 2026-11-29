@@ -1,0 +1,21 @@
+{
+  "_note": "Sizes and mean thinking-token counts used only by --dry-run cost estimates. TODO_MEASURE values are guesses until S2/S3 produce real numbers.",
+  "benchmarks": {
+    "math500": {"questions": 500, "samples": 4, "mean_think_tokens": 4000, "status": "TODO_MEASURE"},
+    "aime":    {"questions": 60,  "samples": 16, "mean_think_tokens": 15000, "status": "TODO_MEASURE (AIME 2024+2025)"},
+    "lcb":     {"questions": 150, "samples": 4, "mean_think_tokens": 10000, "status": "TODO D4: real count unknown until the date filter is applied (<~100 means stop and tell owner)"},
+    "ifeval":  {"questions": 541, "samples": 1, "mean_think_tokens": 1500, "status": "TODO_MEASURE"}
+  },
+  "relative_tokens": {
+    "off": {"value": 0.1, "status": "TODO_MEASURE (answer-only tokens vs full thinking)"},
+    "medium": {"value": 0.75, "status": "TODO_MEASURE"},
+    "low": {"value": 0.4, "status": "TODO_MEASURE"},
+    "cap_answer_tokens": {"value": 500, "status": "TODO_MEASURE (answer after a forced cut)"}
+  },
+  "train": {
+    "math":  {"questions": 1350, "mean_think_tokens": 4000,  "status": "TODO_MEASURE (fit+dev = 90% of 1500)"},
+    "code":  {"questions": 900,  "mean_think_tokens": 10000, "status": "TODO_MEASURE (fit+dev = 90% of 1000)"},
+    "logic": {"questions": 450,  "mean_think_tokens": 4000,  "status": "TODO_MEASURE (fit+dev = 90% of 500)"},
+    "traces_per_question": 8
+  }
+}
