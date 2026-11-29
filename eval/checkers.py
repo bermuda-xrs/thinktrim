@@ -68,18 +68,40 @@ def sandbox_ok() -> bool:
     return sandbox_prefix() is not None or os.environ.get("TT_ALLOW_UNSANDBOXED") == "1"
 
 
+def _limits():
+    """Linux only (runs in the child before exec): CPU, memory, file size, no core dumps."""
+    import resource
+    resource.setrlimit(resource.RLIMIT_CPU, (30, 30))
+    resource.setrlimit(resource.RLIMIT_AS, (4 << 30, 4 << 30))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (10 << 20, 10 << 20))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+
 def _run(code: str, stdin: str, timeout: float) -> tuple[bool, str]:
+    """Runs model-written code: empty environment (no tokens/keys), temp cwd, rlimits, own process group
+    killed on timeout, and no network where `unshare -rn` works. This is NOT a full sandbox (no filesystem
+    isolation): on the instance, run the whole job in a container or under bubblewrap as an unprivileged user (TODO S2)."""
     if not sandbox_ok():
         raise RuntimeError("R5: no network-isolated sandbox available; refusing to run model-written code")
+    posix = os.name == "posix"
+    env = {} if posix else {k: os.environ[k] for k in ("SystemRoot",) if k in os.environ}
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "prog.py")
         open(path, "w", encoding="utf-8").write(code)
         cmd = (sandbox_prefix() or []) + [sys.executable, "-I", path]
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             cwd=d, env=env, start_new_session=posix, preexec_fn=_limits if posix else None)
         try:
-            r = subprocess.run(cmd, input=stdin, capture_output=True, text=True, timeout=timeout, cwd=d)
+            out, _ = p.communicate(stdin, timeout=timeout)
         except subprocess.TimeoutExpired:
+            if posix:
+                import signal
+                os.killpg(p.pid, signal.SIGKILL)
+            else:
+                p.kill()
+            p.communicate()
             return False, "timeout"
-        return r.returncode == 0, r.stdout
+        return p.returncode == 0, out
 
 
 def _same(a: str, b: str) -> bool:

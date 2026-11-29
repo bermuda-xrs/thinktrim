@@ -108,6 +108,12 @@ def test_code_special_cases():
     assert not ck.check_code(sol, [{"type": "call", "fn": "add", "args": [1, 2], "expected": 4}])
 
 
+def test_child_gets_empty_environment(monkeypatch):
+    monkeypatch.setenv("TT_SECRET", "hunter2")
+    prog = "```python\nimport os\nprint(os.environ.get('TT_SECRET'))\n```"
+    assert ck.check_code(prog, [{"type": "stdin", "input": "", "output": "None"}])
+
+
 def test_sandbox_refusal(monkeypatch):
     monkeypatch.delenv("TT_ALLOW_UNSANDBOXED")
     if ck.sandbox_prefix() is None:
