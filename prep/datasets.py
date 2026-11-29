@@ -84,7 +84,9 @@ def math_train():
 
 def taco_row(r: dict, max_tests: int = 10) -> dict | None:
     """One TACO record -> our format, or None if it has no usable tests. input_output is a JSON string {inputs, outputs, fn_name?}.
-    TODO verify the call-style argument shape on the first real run."""
+    Checked 29 Nov 2026: columns and the stdin shape against 6 real rows (tests/fixtures/taco_rows.json: inputs/outputs are
+    strings); the call shape against TACO's own harness (FlagOpen/TACO metrics/testing_util.py: `method(*inputs)`, and the result
+    is accepted if it equals `outputs` or `outputs[0]`, tuples compared as lists). No real fn_name row has been seen yet."""
     try:
         io = json.loads(r["input_output"])
         ins, outs, fn = io["inputs"], io["outputs"], io.get("fn_name")
@@ -94,7 +96,7 @@ def taco_row(r: dict, max_tests: int = 10) -> dict | None:
         return None
     join = lambda x: x if isinstance(x, str) else "\n".join(map(str, x))
     tests = [({"type": "call", "fn": fn, "args": a if isinstance(a, list) else [a],
-               "expected": o[0] if isinstance(o, list) and len(o) == 1 else o}
+               "expected": o, "alt": o[0] if isinstance(o, list) and o else None}
               if fn else {"type": "stdin", "input": join(a), "output": join(o)})
              for a, o in list(zip(ins, outs))[:max_tests]]
     q = r["question"] + (f"\n\nStarter code:\n{r['starter_code']}" if r.get("starter_code") else "")
@@ -102,7 +104,8 @@ def taco_row(r: dict, max_tests: int = 10) -> dict | None:
 
 
 def taco_train(max_tests: int = 10, limit: int | None = None):
-    """TACO train parquet (ALL/train-*), apache-2.0. Columns from the dataset card: TODO verify on first run."""
+    """TACO train parquet (ALL/train-*), apache-2.0. Columns verified from the parquet schema (9 files of about 287 MB; the
+    input_output column alone is ~125 MB per row group, so the full set is a multi-GB download)."""
     import pandas as pd
     from huggingface_hub import hf_hub_download, list_repo_files
     files = sorted(f for f in list_repo_files("BAAI/TACO", repo_type="dataset") if f.startswith("ALL/train-") and f.endswith(".parquet"))

@@ -140,7 +140,7 @@ def _same(a: str, b: str) -> bool:
 
 
 def check_code(response: str, tests: list[dict], timeout: float = 10.0) -> bool:
-    """tests: {'type':'stdin','input':str,'output':str} or {'type':'call','fn':str,'args':list,'expected':json}."""
+    """tests: {'type':'stdin','input':str,'output':str} or {'type':'call','fn':str,'args':list,'expected':json,'alt':json (optional)}."""
     code = extract_code(response)
     if code is None or not tests:
         return False
@@ -157,7 +157,8 @@ def check_code(response: str, tests: list[dict], timeout: float = 10.0) -> bool:
             if not ok:
                 return False
             try:
-                if json.loads(out) != t["expected"]:
+                got = json.loads(out)
+                if got != t["expected"] and not (t.get("alt") is not None and got == t["alt"]):     # TACO accepts outputs or outputs[0]
                     return False
             except Exception:
                 return False

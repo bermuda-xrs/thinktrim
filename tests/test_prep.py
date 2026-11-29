@@ -50,13 +50,22 @@ def test_label_trace_with_real_tokenizer():
     assert [o["label"] for o in out] == ["execution", "reflection", "transition"]
 
 
-def test_taco_row_conversion():
+def test_taco_row_conversion_real_rows_and_call_shape():
+    from eval import checkers
     from prep.datasets import taco_row
-    stdin = taco_row({"question": "Add.", "starter_code": "", "difficulty": "EASY",
-                      "input_output": json.dumps({"inputs": ["1 2\n", ["3", "4"]], "outputs": ["3\n", ["7"]]})})
-    assert stdin["tests"][0] == {"type": "stdin", "input": "1 2\n", "output": "3\n"}
-    assert stdin["tests"][1] == {"type": "stdin", "input": "3\n4", "output": "7"}
-    call = taco_row({"question": "Q", "starter_code": "def f(x): ...", "input_output": json.dumps({"inputs": [[1, 2]], "outputs": [[3]], "fn_name": "f"})})
-    assert call["tests"] == [{"type": "call", "fn": "f", "args": [1, 2], "expected": 3}] and "Starter code:" in call["question"]
+    fx = json.loads((ROOT / "tests/fixtures/taco_rows.json").read_text(encoding="utf-8"))["rows"]
+    assert len(fx) == 6
+    for r in fx:                                                           # real rows: all stdin-style, string inputs and outputs
+        row = taco_row(r)
+        assert row and row["domain"] == "code" and 1 <= len(row["tests"]) <= 3
+        assert all(t["type"] == "stdin" and isinstance(t["input"], str) and isinstance(t["output"], str) for t in row["tests"])
+    # call style, shaped as TACO's own harness runs it: method(*inputs); result equals outputs or outputs[0]
+    call = taco_row({"question": "Q", "starter_code": "class Solution:\n    def add(self, a, b): ...", "difficulty": "EASY",
+                     "input_output": json.dumps({"inputs": [[1, 2], [5, 5]], "outputs": [[3], [10]], "fn_name": "add"})})
+    assert call["tests"][0] == {"type": "call", "fn": "add", "args": [1, 2], "expected": [3], "alt": 3}
+    sol = "```python\nclass Solution:\n    def add(self, a, b):\n        return a + b\n```"
+    assert checkers.check_code(sol, call["tests"])
+    bad = sol.replace("a + b", "a - b")
+    assert not checkers.check_code(bad, call["tests"])
     assert taco_row({"question": "Q", "input_output": "not json"}) is None
     assert taco_row({"question": "Q", "input_output": json.dumps({"inputs": [], "outputs": []})}) is None
