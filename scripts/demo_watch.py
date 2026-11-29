@@ -19,6 +19,32 @@ def rows(path):
     return [json.loads(l) for l in open(path, encoding="utf-8")] if path.exists() else []
 
 
+_last = {}
+
+
+def server_state():
+    """Is the llama.cpp server actually computing? A stall (no CPU use) is shown in red, not hidden behind 'no results yet'."""
+    try:
+        import psutil
+    except ImportError:
+        return ""
+    ps = [p for p in psutil.process_iter(["name"]) if (p.info["name"] or "").lower().startswith("llama-server")]
+    if not ps:
+        return "server: not running"
+    p = ps[0]
+    t, c = time.time(), sum(p.cpu_times()[:2])
+    prev = _last.get("v")
+    _last["v"] = (t, c)
+    if prev is None or t - prev[0] < 1:
+        return "server: running"
+    use = (c - prev[1]) / (t - prev[0]) / (psutil.cpu_count() or 1) * 100
+    if use < 5:
+        _last["idle"] = _last.get("idle", 0) + (t - prev[0])
+        return f"server: STALLED? CPU use {use:.0f}% for {_last['idle']:.0f} s"
+    _last["idle"] = 0
+    return f"server: computing, CPU use {use:.0f}% of this machine"
+
+
 def bar(done, total, width=40):
     k = int(width * done / max(total, 1))
     return "[" + "#" * k + "." * (width - k) + f"] {done}/{total}"
@@ -31,12 +57,12 @@ def render(path, total, tok, t0):
     if log.exists():
         lines = [l for l in open(log, encoding="utf-8").read().splitlines() if "tok/s" in l]
         speed = lines[-1] if lines else ""
-    out = [f"ThinkTrim small-model demo (Qwen3-0.6B, laptop CPU)   {time.strftime('%H:%M:%S')}   watching {path.name}", ""]
+    out = [f"ThinkTrim small-model demo (Qwen3-0.6B, laptop CPU)   {time.strftime('%H:%M:%S')}   watching {path.name}", server_state(), ""]
     by = {}
     for r in rs:
         by.setdefault(r.get("config", "?"), []).append(r)
     if not by:
-        out.append("No results yet: the first batch of 12 answers takes several minutes (each answer is thousands of tokens).")
+        out.append("No finished answers yet: each answer is thousands of tokens, so the first usually takes 3 to 6 minutes. Check the server line above: it must say 'computing'.")
     for cfg, g in by.items():
         t = np.array([r["think_tokens"] for r in g])
         out += [f"{cfg:14s} {bar(len(g), total)}",

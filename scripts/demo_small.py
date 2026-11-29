@@ -101,29 +101,25 @@ def jl_write(p, rows):
 
 
 # ---------------- generation helper ----------------
-def run_prompts(srv_extra, items, n_per, seed, label, out_path, cwd=None, chunk=12, resume=True):
-    """Generate n_per samples for each item with a server started with srv_extra; append result rows to out_path."""
+def run_prompts(srv_extra, items, n_per, seed, label, out_path, cwd=None, resume=True):
+    """Generate n_per samples for each item with a server started with srv_extra; append one result row per FINISHED answer to out_path."""
     from tt.llama import LlamaBackend
     tok = tokenizer()
     done = {(r["qid"], r["sample"], r.get("config")) for r in jl_read(out_path)} if resume else set()
     todo = [(it, j) for it in items for j in range(n_per) if (it["id"], j, label) not in done]
     if not todo:
         return
+    prompts = [P.prompt_ids(tok, it["question"], "math") for it, _ in todo]
     with server(srv_extra, cwd) as s:
-        be, t0, ntok = LlamaBackend(s, PARALLEL), time.time(), 0
-        for i in range(0, len(todo), chunk):
-            part = todo[i:i + chunk]
-            prompts = [P.prompt_ids(tok, it["question"], "math") for it, _ in part]
-            gens = be.generate(prompts, sp(seed=seed + i))
-            rows = []
-            for (it, j), pr, g in zip(part, prompts, gens):
-                think, ans, closed = P.split_response(tok, g.ids)
-                ok = closed and checkers.check("math", P.decode_answer(tok, ans), it)
-                rows.append({"config": label, "qid": it["id"], "sample": j, "correct": bool(ok), "closed": closed, "finish": g.finish,
-                             "think_tokens": len(think), "answer_tokens": len(ans), "prompt_ids": pr, "think_ids": think})
-                ntok += len(g.ids)
-            jl_append(out_path, rows)
-            print(f"[{label}] {min(i + chunk, len(todo))}/{len(todo)} done, {ntok / (time.time() - t0):.0f} tok/s", flush=True)
+        be, t0, ntok, n = LlamaBackend(s, PARALLEL), time.time(), 0, 0
+        for i, g in be.generate_iter(prompts, sp(seed=seed)):
+            it, j = todo[i]
+            think, ans, closed = P.split_response(tok, g.ids)
+            ok = closed and checkers.check("math", P.decode_answer(tok, ans), it)
+            jl_append(out_path, [{"config": label, "qid": it["id"], "sample": j, "correct": bool(ok), "closed": closed, "finish": g.finish,
+                                  "think_tokens": len(think), "answer_tokens": len(ans), "prompt_ids": prompts[i], "think_ids": think}])
+            ntok, n = ntok + len(g.ids), n + 1
+            print(f"[{label}] {n}/{len(todo)} done, {ntok / (time.time() - t0):.0f} tok/s", flush=True)
 
 
 def cmd_traces(n_per=4):
@@ -189,7 +185,7 @@ def cmd_sweep(kinds=("v", "S"), gammas=(0.02, 0.05, 0.1, 0.2), n_q=6):
     for kind in kinds:
         for g in gammas:
             label = f"sweep-{kind}-{g}"
-            run_prompts(steer_args(kind, g), items, 1, 700, label, DATA / "sweep_rows.jsonl", cwd=WORK, chunk=6)
+            run_prompts(steer_args(kind, g), items, 1, 700, label, DATA / "sweep_rows.jsonl", cwd=WORK)
             r = [x for x in jl_read(DATA / "sweep_rows.jsonl") if x["config"] == label]
             print(f"SWEEP {kind} gamma={g}: mean thinking tokens {np.mean([x['think_tokens'] for x in r]):.0f}, closed {np.mean([x['closed'] for x in r]) * 100:.0f}%, correct {np.mean([x['correct'] for x in r]) * 100:.0f}%", flush=True)
     base = [x for x in jl_read(DATA / "fit_traces.jsonl") if x["qid"] in {i["id"] for i in items}]
