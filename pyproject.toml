@@ -22,7 +22,7 @@ dependencies = [
 data = ["datasets", "huggingface_hub", "pandas", "pyarrow"]
 logic = ["reasoning-gym"]
 ifeval = ["lm_eval[ifeval]"]
-gpu = ["vllm", "flash-linear-attention", "causal-conv1d"]
+gpu = ["vllm==0.34.0", "flash-linear-attention==0.6.0", "causal-conv1d==1.7.0"]   # UNTESTED on a GPU; sources in requirements-gpu.txt
 test = ["pytest"]
 
 [project.scripts]
