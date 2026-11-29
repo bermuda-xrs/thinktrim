@@ -1,0 +1,51 @@
+# DECISIONS
+
+Owner answers, recorded 29 Nov 2026. Source: owner's reply to reports/S0_questions.md. Where an entry differs from the build plan v0.4, this file wins (R7).
+
+## Open decisions D1–D8
+
+| ID | Decision | Answer |
+|---|---|---|
+| D1 | Model | Qwen/Qwen3.8-27B for dev and test. In S1.3 check the model card for: hybrid layers, `reasoning_effort` levels, recommended sampling, context length. Flag every mismatch; stop and ask if anything contradicts the plan (R1). The 2026 papers need not be verified. |
+| D2 | Hardware | vast.ai, 1× H100 80 GB (A100 80 GB if no H100), on-demand (not interruptible), 500 GB disk. Owner holds the account and sends the SSH command; the agent runs everything on the instance. See "Spending and instance rules". |
+| D3 | Training data | Maths: MATH train split. Code: TACO. Logic: Reasoning Gym. The S3.2 overlap check applies to all three. |
+| D4 | Evaluation | LiveCodeBench: problems released after Qwen3.8-27B's training cutoff (model card / tech report); if no cutoff is stated, after the model's release date. **If fewer than ~100 problems remain: stop and tell the owner the count.** GPQA-Diamond dropped for now (omit from S2.1). Benchmarks: MATH-500, AIME 2024+2025, LiveCodeBench, IFEval. |
+| D5 | Licence | Independent code; do not copy Heretic code. |
+| D6 | Full-tier runtime route | Deferred to S11. Deliberate deviation from S0 ("all of D1–D8 answered"), approved. |
+| D7 | Publishing | Deferred to S12. Same approval. |
+| D8 | Product name | Deferred to S12. Same approval. "ThinkTrim" stays the working name. |
+
+## Changes to the plan
+
+| ID | Topic | Decision |
+|---|---|---|
+| D9 | Sampling | Use the S2.3 settings (model card's recommended thinking-mode values) everywhere, including trace sampling (S3.4). Component A's "temperature about 0.7" is outdated. |
+| D10 | Token limit | If the model card recommends more than 32,768, use the card's value. Report the truncation rate (answers cut off before finishing) for every run. If more than 2% of full-thinking answers on any benchmark are truncated: tell the owner before continuing. |
+| D11 | Statistics | Replace "≤ X points" checks with non-inferiority, below. |
+| D12 | Lite parity | After S4.6 confirms what llama.cpp does, make the Python Lite hook match it. "Generated tokens only" applies to the Full tier only. |
+| D13 | Search speed | (a) In S4 measure Hugging Face `generate` speed with steering (tokens/s, batched) and estimate the search cost. (b) For the Lite search, check llama.cpp server with `--control-vector-scaled` if S4.6 shows it works on this architecture. (c) vLLM steering is in scope, time-boxed to one week, only after the owner approves the (a) estimate. (d) Smaller dev subsets and a lower thinking cap during search are allowed; record them in RUNLOG.md. |
+| D14 | Logic checker | Use Reasoning Gym's built-in verifiers (training data only, S3.5). Add them to the S2.2 checker tests with 20 hand-checked examples. |
+
+### D11 statistics
+
+- Compare methods on the same questions with a **paired bootstrap over questions**. Samples per question: **16 for AIME, 4 for the rest** (replaces the plan's 8 for AIME in S2.6).
+- **G1:** rule unchanged (Lite beats token cap by ≥ 3 points with CI excluding zero on the pooled hard set, and Lite at least equals the effort level at no more tokens), computed with the paired bootstrap. Pooled hard set = AIME 2024+2025 and LiveCodeBench.
+- **G2:** pass if (accuracy − full thinking) has point estimate ≥ −1 point **and** lower 95% bound ≥ −2.5 points, on all three benchmarks pooled. Also report each benchmark separately. Early-exit harm ≤ 1% still applies.
+- **Endless guardrail:** apply an update only if point estimate ≥ −0.5 point, lower 95% bound ≥ −2.5 points, and tokens do not rise. In S13, propose a larger fixed set if 300 questions is too few.
+- **Presets (S10):** chosen by dev-set point estimate. Published accuracy claims need the non-inferiority test.
+
+## Spending and instance rules (R4, R11)
+
+- **Setup budget: $60**, usable immediately for S1 and S2 test runs, while the S0.5 estimate is written. **Send the estimate before spending beyond $60.**
+- **Budget through G1: $500 total** (includes the $60). **No session over $80.** Stop and ask if any stage is heading more than 30% over its estimate. Anything after G1 needs new approval.
+- Estimate is broken down by stage (S2, S3, S4 search, S5) in GPU-hours. Every session is logged in BUDGET.md.
+- **Data loss:** instance disk is lost if the instance is destroyed. After each work block, copy reports, configs and small result files back to the laptop. Never hold the only copy of anything important on the instance.
+- **Idle:** when idle, stop the instance, or tell the owner to (the agent has no vast.ai account access).
+
+## Repo and storage
+
+- Repo: `C:\thinktrim` (outside OneDrive), git. In git: code, configs, reports, small summary files only. Traces, checkpoints and model weights stay on the instance; `.gitignore` covers the rest.
+
+## Status
+
+- 29 Nov 2026: S0.3 done. S0.4/S0.5 in reports/S0_plan_S1-S4.md. S1 waiting for the SSH command.

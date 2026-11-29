@@ -1,0 +1,22 @@
+# big or regenerable: stays on the instance
+data/*
+!data/README.md
+*.safetensors
+*.gguf
+*.pt
+*.bin
+*.npy
+*.npz
+*.parquet
+checkpoints/
+traces/
+models/
+wandb/
+# python
+__pycache__/
+*.pyc
+.venv/
+.env
+# secrets
+*.pem
+id_*
