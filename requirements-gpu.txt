@@ -1,11 +1,28 @@
-# GPU instance packages (S1.2). NOT INSTALLED OR TESTED ANYWHERE YET. TODO: pin exact versions after the first successful install
-# on the instance, then freeze to requirements-gpu.lock (R6). CPU tests ran on torch 2.15.0+cpu, transformers 5.24.1 (see requirements-cpu.lock);
-# the model card was written against transformers 5.8.0.dev0.
-torch
-transformers>=5.8,<5.40   # the manual decode loop passes past_key_values=, deprecated in 5.40 (renamed `cache`)
-vllm                    # TODO: a version that supports Qwen3.5/3.8 hybrid layers; check its release notes
-flash-linear-attention  # Gated DeltaNet kernels (transformers falls back to a slow reference path without it)
-causal-conv1d
+# GPU instance packages (S1.2). UNTESTED ON A GPU: nothing below has been installed on a GPU machine. Chosen 29 Nov 2026 from public
+# sources only. After the first successful install, freeze the real versions to requirements-gpu.lock (R6).
+#
+# Install in ONE pip command so the resolver sees vLLM's pins (vLLM pins torch exactly and caps transformers):
+#   pip install -r requirements-gpu.txt
+#
+# vllm==0.34.0   (PyPI, released 2026-11-16, latest stable that fits)
+#   - Qwen3.5-family hybrid (Gated DeltaNet) support: vLLM release v0.17.0 ("Full support for the Qwen3.5 model family ... GDN")
+#     https://github.com/vllm-project/vllm/releases/tag/v0.17.0 ; the Qwen3.8-27B recipe names vLLM 0.17.0 as the minimum
+#     https://recipes.vllm.ai/Qwen/Qwen3.8-27B
+#   - Qwen3.8 is first named in vLLM release notes at v0.28.0 (2026-08-26): https://github.com/vllm-project/vllm/releases/tag/v0.28.0
+#   - Its metadata pins: torch==2.14.0, transformers>=5.16.1,<5.23.0, flashinfer-python==0.7.3, tokenizers>=0.23.3
+#     https://pypi.org/pypi/vllm/0.34.0/json
+vllm==0.34.0
+# transformers==5.22.2: newest release inside vLLM's window (>=5.16.1,<5.23.0), inside this project's >=5.8,<5.40, and above the
+# model card's 5.8 ("pip install -U transformers>=5.8.0" in the vLLM recipe). The 5.40 limit exists because the manual decode loop passes
+# past_key_values=, which 5.40 removes (renamed `cache`).  CPU tests pass on torch 2.14.0 + transformers 5.22.2 (clean venv, 45 tests).
+transformers==5.22.2
+# flash-linear-attention==0.6.0 (2026-10-23): Gated DeltaNet kernels; requires fla-core==0.6.0 and transformers>=5.6.2. Without it,
+# transformers falls back to a very slow reference path. https://pypi.org/pypi/flash-linear-attention/0.6.0/json
+flash-linear-attention==0.6.0
+# causal-conv1d==1.7.0 (2026-08-20): optional speed-up (transformers has a fallback). Source build: needs nvcc matching torch's CUDA;
+# install with `pip install --no-build-isolation causal-conv1d==1.7.0` AFTER torch is present. https://pypi.org/pypi/causal-conv1d/1.7.0/json
+causal-conv1d==1.7.0
+# Pure Python / no GPU pins needed:
 optuna
 scikit-learn
 numpy
@@ -16,3 +33,5 @@ safetensors
 datasets
 lm_eval[ifeval]   # IFEval checker (downloads NLTK data on first import)
 huggingface_hub
+pyarrow
+pandas
