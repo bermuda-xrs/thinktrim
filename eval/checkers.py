@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 
 
 # ---- maths -------------------------------------------------------------------------------
@@ -65,12 +66,21 @@ def sandbox_prefix() -> list[str] | None:
     return None
 
 
-def docker_cmd(image: str, workdir: str) -> list[str]:
+def docker_cmd(image: str, workdir: str, name: str = "tt-sandbox", timeout: float = 10.0) -> list[str]:
     """Container run line (Dockerfile.sandbox): no network, read-only root, no capabilities, process/memory/CPU caps, unprivileged user,
     the program directory mounted read-only. NOT RUN anywhere yet (no Docker in the CPU-only environment); the command is unit-tested."""
-    return ["docker", "run", "--rm", "-i", "--network", "none", "--read-only", "--tmpfs", "/tmp", "--cap-drop", "ALL",
-            "--pids-limit", "64", "--memory", "4g", "--cpus", "1", "--user", "65534", "-v", f"{workdir}:/work:ro", image,
-            "python", "-I", "/work/prog.py"]
+    return ["docker", "run", "--rm", "-i", "--init", "--name", name, "--network", "none", "--read-only", "--tmpfs", "/tmp",
+            "--cap-drop", "ALL", "--pids-limit", "64", "--memory", "4g", "--cpus", "1", "--ulimit", "cpu=30", "--user", "65534",
+            "-v", f"{workdir}:/work:ro", image, "timeout", "-s", "KILL", str(int(timeout) + 1), "python", "-I", "/work/prog.py"]
+
+
+def _docker_cleanup(name: str) -> None:
+    """Killing the `docker run` client does NOT stop the container: kill and remove it by name."""
+    for c in (["docker", "kill", name], ["docker", "rm", "-f", name]):
+        try:
+            subprocess.run(c, capture_output=True, timeout=20)
+        except Exception:
+            pass
 
 
 def docker_image() -> str | None:
@@ -102,12 +112,15 @@ def _run(code: str, stdin: str, timeout: float) -> tuple[bool, str]:
         path = os.path.join(d, "prog.py")
         open(path, "w", encoding="utf-8").write(code)
         img = docker_image()
-        cmd = docker_cmd(img, d) if img else (sandbox_prefix() or []) + [sys.executable, "-I", path]
+        name = f"tt-{uuid.uuid4().hex[:12]}"
+        cmd = docker_cmd(img, d, name, timeout) if img else (sandbox_prefix() or []) + [sys.executable, "-I", path]
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                              cwd=d, env=env, start_new_session=posix, preexec_fn=_limits if posix else None)
         try:
             out, _ = p.communicate(stdin, timeout=timeout)
         except subprocess.TimeoutExpired:
+            if img:
+                _docker_cleanup(name)
             if posix:
                 import signal
                 os.killpg(p.pid, signal.SIGKILL)

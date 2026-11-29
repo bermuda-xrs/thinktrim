@@ -44,7 +44,7 @@ Findings worth your attention:
 | **Bug found and fixed before any GPU time** | The multimodal wrapper gives its language model `inputs_embeds`, not `input_ids`, so the steering hook would have raised on the real model. It now hooks the outer module. A tiny multimodal-wrapper test model (`kind="cg"`) covers this, and all hook, runtime and rehearsal tests run on both wrappers. |
 | **Second bug** | The wrapper caches `rope_deltas` from the last `generate()`; a manual decode loop afterwards got wrong positions (a test showed it). `reset_state` clears it; a test fails without it. |
 | **Dataset schemas** | MATH-500, AIME 2024, AIME 2025 (configs -I/-II), IFEval and MATH train field names confirmed against the public datasets server; LiveCodeBench fields and file list confirmed. TACO columns still unverified (script-based dataset). |
-| **LiveCodeBench count after 2026-08-05** | **0. Stop rule fired: see DECISIONS.md "OPEN".** |
+| **LiveCodeBench count after 2026-08-05** | 0, stop rule fired; the owner chose a later date: 2025-01-31 gives 131 problems (DECISIONS.md D20), with the not-guaranteed-unseen caveat. |
 | **llama.cpp run on CPU** | Official release b12843: the control-vector mapping is confirmed with negative controls (`reports/S4_6_llamacpp_findings.md`); CLI format and a Windows path quirk found. |
 | **S6-S10 stage runners** | `tt/stages.py` with a CLI; `tt/rehearsal.py` runs data -> S4 -> S6 -> S7 -> S8 -> pack -> runtime -> S10 -> G2 report on the tiny model, for both wrappers (a test). Pipeline `--run` now has S6-S8 commands. |
 | **Side-effect checks** | `eval/ifeval.py` (IFEval via the maintained lm-eval code, paired non-inferiority) and 50 chat prompts with a side-by-side sheet for a person to read. |

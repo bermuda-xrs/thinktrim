@@ -82,9 +82,17 @@ Besides the D11 rule against the previous version, every update is also tested a
 - `llama.cpp` source archive for the same tag (39.9 MB), extracted into `.tools/llama-src/` for `convert_hf_to_gguf.py`.
 - Side effect: importing `lm_eval` for IFEval downloaded NLTK's `punkt_tab` data pack on first use (small, public). Packages installed into the local venv: lm-eval[ifeval], gguf, math-verify, reasoning-gym (no pycosat), and their dependencies.
 
-## OPEN: LiveCodeBench has no problems after 2026-08-05 (rule D16.2 says stop and tell the owner)
+## D20 LiveCodeBench window: "later date" (owner, 29 Nov 2026) — replaces D16.2's date
 
-The public `livecodebench/code_generation_lite` dataset was last modified 2025-06-05 and its newest file (`test6.jsonl`) holds problems up to early 2025 (the sample I read ends in January 2025; the dataset card lists release_v5 as the latest, ending January 2025). With the cutoff you set (2026-08-05) the count is **0**, below your threshold of 100. The loader will stop with that message. Nothing else depends on it yet, but G1's "pooled hard set" is AIME + LiveCodeBench. Options, your call: (a) a later cutoff date with the contamination caveat that those problems predate the model; (b) a newer code benchmark released after 2026-08-05 (needs a source; I have not looked); (c) G1 on AIME only, flagged as a deviation.
+The cutoff 2026-08-05 left 0 problems (the public dataset ends April 2025), so the stop rule fired and the owner chose a later date. Counted from the public file `test6.jsonl` (streamed, not saved; 134 MB; 175 problems dated 2025-01-04 to 2025-04-06):
+
+| cutoff (problems after) | count |
+|---|---|
+| 2025-01-31 | **131** (Feb 51, Mar 68, Apr 12) |
+| 2025-02-15 | 93 (under 100) |
+| 2025-03-01 | 67 |
+
+The agent picked **2025-01-31** (the owner gave no date), the latest cutoff that keeps at least 100. These are the dataset's newest additions but they predate the model (released Aug 2026), so **they are not guaranteed unseen**: every G1/G2 report that uses LiveCodeBench carries that caveat. `configs/datasets.json` is set; the loader still stops if the loaded count is under 100.
 
 ## Status
 

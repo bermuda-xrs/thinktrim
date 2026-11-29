@@ -13,7 +13,7 @@
     "logic": {"package": "reasoning-gym", "tasks": ["knights_knaves", "propositional_logic", "syllogism", "zebra_puzzles", "circuit_logic", "aiw", "self_reference"], "status": "DEFAULT chosen by the build agent: all 7 tasks in Reasoning Gym's 'logic' category (each has a built-in verifier). Owner may change."}
   },
   "lcb_window": {
-    "after_date": "2026-08-05",
-    "status": "OWNER_DECISION 29 Nov 2026: use 2026-08-05 (card gives no cutoff; release date). Report the count; if fewer than 100, STOP and ask the owner."
+    "after_date": "2025-01-31",
+    "status": "OWNER_DECISION 29 Nov 2026 ('later date'): 2026-08-05 left 0 problems (the public dataset ends April 2025). The agent chose 2025-01-31, counted from the public file test6.jsonl: 131 problems (Feb 51, Mar 68, Apr 12); 2025-02-15 would leave only 93 (< 100). These problems predate the model, so they are NOT guaranteed unseen: report G1 with that caveat. Report the count again when loaded; if fewer than 100, STOP and ask the owner."
   }
 }

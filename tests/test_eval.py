@@ -173,3 +173,5 @@ def test_docker_command_is_locked_down():
     c = ck.docker_cmd("img", "/tmp/x")
     assert c[:3] == ["docker", "run", "--rm"] and "--network" in c and c[c.index("--network") + 1] == "none"
     assert "--read-only" in c and "--cap-drop" in c and c[-3:] == ["python", "-I", "/work/prog.py"] and "/tmp/x:/work:ro" in c
+    c = ck.docker_cmd("img", "/tmp/x", "tt-abc", 10)
+    assert c[c.index("--name") + 1] == "tt-abc" and "--init" in c and "cpu=30" in c and c[c.index("timeout") + 1:c.index("timeout") + 4] == ["-s", "KILL", "11"]
