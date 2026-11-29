@@ -95,8 +95,8 @@ def summarize(rows: list[dict]) -> tuple[str, list[str]]:
             mean, lo, hi = stats.ci(acc)
             tr = stats.truncation_rate(r["finish"] for r in rs)
             lines.append(f"| {b} | {m} | {mean:.1f} ({lo:.1f}-{hi:.1f}) | {sum(r['think_tokens'] for r in rs) / len(rs):.0f} | {tr * 100:.1f} |")
-            if m == "full" and tr > alert_rate:
-                alerts.append(f"D10 ALERT: {b} full-thinking truncation {tr * 100:.1f}% > {alert_rate * 100:.0f}%: tell the owner before continuing")
+            if tr > alert_rate:
+                alerts.append(f"D10 ALERT: {b} / {m} truncation {tr * 100:.1f}% > {alert_rate * 100:.0f}%: STOP and tell the owner")
     return "\n".join(lines), alerts
 
 
@@ -122,7 +122,7 @@ def plan(benches, modes, smoke=False) -> Plan:
                 f"~{gens} generations per mode; sampling from configs/generation.json (D9)",
                 "write rows.jsonl + summary.md; stop and tell owner if full-thinking truncation > 2% (D10)"],
                 gen_tokens=toks, backend="vllm",
-                notes=["thinking_max_tokens is the card value 262,144 (D10): runaway traces can dominate cost; OWNER_QUESTION open"])
+                notes=["thinking_max_tokens = 65,536 (owner decision); truncated answers count as wrong for every method"])
 
 
 def main(argv=None) -> int:

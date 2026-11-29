@@ -43,7 +43,8 @@ def test_early_exit_rule():
     ee.reset()
     assert [ee.update(np.array([h])) for h in [5, -5, 5, 5]] == [False, False, False, True]
     h = early_exit.early_exit_harm([True, True, True, False], [True, False, True, False])
-    assert h["broken"] == 1 and h["of_all"] == 0.25 and abs(h["of_correct"] - 1 / 3) < 1e-9
+    assert h["broken"] == 1 and h["fixed"] == 0 and h["of_all"] == 0.25 and abs(h["of_correct"] - 1 / 3) < 1e-9
+    assert early_exit.early_exit_harm([False, True], [True, True])["fixed"] == 1
 
 
 # ---------- tuning ----------

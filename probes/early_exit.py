@@ -32,9 +32,10 @@ def sample_boundaries(n_thoughts: int, k: int = 10, seed: int = 0) -> list[int]:
 
 
 def early_exit_harm(correct_without: list[bool], correct_with: list[bool]) -> dict:
-    """S8.6. 'of_correct': share of questions correct without early exit that become wrong (my literal reading of the
-    plan); 'of_all': the same count over all questions. OWNER_QUESTION which denominator the <=1% target means."""
+    """S8.6. Owner decision: the <=1% target is 'of_correct' = share of questions correct WITHOUT early exit that become
+    wrong. Also reported: 'fixed' = questions turned wrong -> right by early exit, and 'of_all'."""
     pairs = list(zip(correct_without, correct_with))
     broke = sum(1 for a, b in pairs if a and not b)
+    fixed = sum(1 for a, b in pairs if (not a) and b)           # wrong -> right with early exit (reported too)
     n_ok = sum(1 for a, _ in pairs if a)
-    return {"of_correct": broke / max(n_ok, 1), "of_all": broke / max(len(pairs), 1), "broken": broke}
+    return {"of_correct": broke / max(n_ok, 1), "of_all": broke / max(len(pairs), 1), "broken": broke, "fixed": fixed}

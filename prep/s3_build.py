@@ -95,7 +95,7 @@ def plan(n: int) -> Plan:
                 "sampling settings from configs/generation.json (D9)", "verify with S2 checkers; save rows with token ids on the instance",
                 "then (CPU) label thoughts and write reports/S3_data.md; stop and ask if < 30% of questions have >= 2 correct traces"],
                 gen_tokens=toks, backend="vllm",
-                notes=["TODO D3: TACO loader not written; S3.2 overlap check runs in `split`", "thinking_max_tokens is the card value (D10): see OWNER_QUESTION"])
+                notes=["TODO D3: TACO loader not written; S3.2 overlap check runs in `split`", "thinking_max_tokens = 65,536 (owner decision)"])
 
 
 def main(argv=None) -> int:

@@ -39,44 +39,55 @@ def paired_diff(a, b, n_boot: int = 10000, seed: int = 0, scale: float = 100.0):
     return ci(a - b, n_boot, seed, scale)
 
 
-def pool(per_bench: dict[str, np.ndarray], how: str = "questions") -> np.ndarray:
-    """Pool benchmarks. 'questions': concatenate (big benchmarks dominate). 'macro': resample each
-    benchmark equally via per-benchmark weights (returned as weighted vector scaled to mean-equivalent).
-    OWNER_QUESTION: which pooling the G2 gate means; default 'questions' (literal 'pooled')."""
-    if how == "questions":
-        return np.concatenate(list(per_bench.values()))
-    if how == "macro":
-        n = max(len(v) for v in per_bench.values())
-        return np.concatenate([np.repeat(v, int(np.ceil(n / len(v))))[:n] for v in per_bench.values()])
-    raise ValueError(how)
-
-
 def non_inferior(point: float, lo: float, point_min: float, lo_min: float) -> bool:
     return point >= point_min and lo >= lo_min
 
 
-def g2(method_by_bench: dict, full_by_bench: dict, how: str = "questions", seed: int = 0) -> dict:
-    """G2 (D11): accuracy - full thinking: point >= -1 and lower 95% bound >= -2.5, pooled; also per benchmark."""
+def ratio_ci(a, b, n_boot: int = 10000, seed: int = 0):
+    """Paired bootstrap of mean(a) / mean(b) over the same questions: (point, lo95, hi95)."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    rng, n = np.random.default_rng(seed), len(a)
+    out = np.empty(n_boot)
+    step = max(1, 4_000_000 // max(n, 1))
+    for i in range(0, n_boot, step):
+        idx = rng.integers(0, n, (min(step, n_boot - i), n))
+        out[i:i + idx.shape[0]] = a[idx].mean(1) / b[idx].mean(1)
+    return a.mean() / b.mean(), np.percentile(out, 2.5), np.percentile(out, 97.5)
+
+
+def g2(method_by_bench: dict, full_by_bench: dict, seed: int = 0, flag_drop: float = 3.0) -> dict:
+    """G2 (owner, 29 Nov 2026). Each test gets equal weight: the accuracy change is the average of the per-test
+    changes (points), bootstrapped independently WITHIN each test. Pass if point >= -1 and lower 95% bound >= -2.5.
+    Also reported: the merged-pile number, every test alone, and a flag for any single test that drops more than
+    `flag_drop` points (even if G2 passes)."""
     keys = sorted(method_by_bench)
-    pt, lo, hi = paired_diff(pool({k: method_by_bench[k] for k in keys}, how),
-                             pool({k: full_by_bench[k] for k in keys}, how), seed=seed)
+    boots = [_boot(np.asarray(method_by_bench[k], float) - np.asarray(full_by_bench[k], float), 10000, seed + i) * 100
+             for i, k in enumerate(keys)]
+    avg = np.mean(boots, axis=0)
     per = {k: paired_diff(method_by_bench[k], full_by_bench[k], seed=seed) for k in keys}
-    return {"pooled": (pt, lo, hi), "per_benchmark": per, "pass": non_inferior(pt, lo, -1.0, -2.5)}
+    pt = float(np.mean([v[0] for v in per.values()]))
+    lo, hi = float(np.percentile(avg, 2.5)), float(np.percentile(avg, 97.5))
+    merged = paired_diff(np.concatenate([method_by_bench[k] for k in keys]), np.concatenate([full_by_bench[k] for k in keys]), seed=seed)
+    return {"equal_weight": (pt, lo, hi), "merged": merged, "per_benchmark": per,
+            "flagged": [k for k, v in per.items() if v[0] < -flag_drop], "pass": non_inferior(pt, lo, -1.0, -2.5)}
 
 
 def g1(lite, cap, effort, lite_tokens, effort_tokens, seed: int = 0) -> dict:
-    """G1 (D11 = old rule with paired bootstrap), all arrays aligned per question on the pooled hard set.
-    Go if: lite - cap >= +3 points with 95% CI excluding zero, AND lite >= effort in accuracy (point
-    estimate) AND lite uses no more tokens than effort (CI lower bound of the token difference <= 0).
-    The two 'at least as ... within the CI' clauses are my reading of the plan: OWNER_QUESTION."""
+    """G1 (owner, 29 Nov 2026), arrays aligned per question on the pooled hard set (AIME + LiveCodeBench).
+    Go only if ALL hold:
+      1. lite - token cap >= +3 points with the 95% CI excluding zero (paired bootstrap);
+      2. lite - effort setting is non-inferior: point >= -1 and lower 95% bound >= -2.5;
+      3. tokens vs the effort setting: mean thinking tokens at or below it (point estimate, ratio <= 1) AND the
+         upper 95% bound of the ratio is at most 1.05 (no more than 5% above)."""
     d_cap = paired_diff(lite, cap, seed=seed)
     d_eff = paired_diff(lite, effort, seed=seed)
-    d_tok = paired_diff(lite_tokens, effort_tokens, seed=seed, scale=1.0)
-    beats_cap = d_cap[0] >= 3.0 and d_cap[1] > 0
-    eff_ok = d_eff[0] >= 0.0
-    tok_ok = d_tok[1] <= 0.0
-    return {"vs_cap": d_cap, "vs_effort": d_eff, "token_diff_vs_effort": d_tok,
-            "go": bool(beats_cap and eff_ok and tok_ok)}
+    tok = ratio_ci(lite_tokens, effort_tokens, seed=seed)
+    ok_cap = d_cap[0] >= 3.0 and d_cap[1] > 0
+    ok_eff = non_inferior(d_eff[0], d_eff[1], -1.0, -2.5)
+    ok_tok = tok[0] <= 1.0 and tok[2] <= 1.05
+    return {"vs_cap": d_cap, "vs_effort": d_eff, "token_ratio_vs_effort": tok,
+            "checks": {"beats_cap": bool(ok_cap), "effort_non_inferior": bool(ok_eff), "tokens_ok": bool(ok_tok)},
+            "go": bool(ok_cap and ok_eff and ok_tok)}
 
 
 def truncation_rate(finish_reasons) -> float:

@@ -46,6 +46,20 @@ Owner answers, recorded 29 Nov 2026. Source: owner's reply to reports/S0_questio
 
 - Repo: `C:\thinktrim` (outside OneDrive), git. In git: code, configs, reports, small summary files only. Traces, checkpoints and model weights stay on the instance; `.gitignore` covers the rest.
 
+## D16 Owner answers to the code-first questions (29 Nov 2026) — these override D4, D10 and D11 where they differ
+
+1. **Thinking cap:** 65,536 tokens for G1 and G2 runs; searches on dev subsets may use 32,768 (record in RUNLOG). Truncated answers count as wrong for every method alike. Report how many are cut off per method and per test. **If a baseline's cut-off rate is above 2% on any test: stop and tell the owner.** (Replaces D10's card value 262,144. `configs/generation.json`.)
+2. **LiveCodeBench window:** problems after **2026-08-05**. Report the count; **if under 100, stop and ask.** (`prep/datasets.py` exits with that message.)
+3. **G2 pooling:** each test gets equal weight: the accuracy change is the average of the per-test changes, bootstrapped within each test. Pass if point >= -1 and lower 95% bound >= -2.5. Also report the merged-pile number and each test alone. **Flag any single test that drops more than 3 points, even if G2 passes.** (`eval/stats.py: g2`.)
+4. **G1 wording:** (a) lite - token cap >= +3 points with CI excluding zero; (b) lite vs the effort setting is non-inferior: point >= -1 and lower 95% bound >= -2.5; (c) tokens: mean thinking tokens at or below the effort setting (point estimate), and the upper 95% bound of the token ratio at most 5% above it. (`eval/stats.py: g1`.)
+5. **Early-exit harm:** 1% of the questions that were right without early exit. Also report how many questions early exit turned from wrong to right. (`probes/early_exit.py`.)
+6. **Answer prompts:** the model card's wording wherever it has one; mine only where it has none; same prompt text for every method. Exact text in use (from `configs/generation.json`):
+   - math (card wording, "Please reason step by step, and put your final answer within oxed{}."): `{question}` + blank line + `Please reason step by step, and put your final answer within oxed{}.` The blank-line layout is mine; the card gives only the sentence.
+   - code (mine, the card has none): `{question}` + blank line + `Write a complete Python 3 solution. Put the final program in a single ```python code block.`
+   - logic (mine, the card has none): `{question}` unchanged.
+   - multiple choice: unused (GPQA dropped).
+7. **GitHub:** push, repo stays public.
+
 ## D15 Code-first mode (owner, 29 Nov 2026) — supersedes the GPU workflow for now
 
 - No GPU rented, nothing spent. Write all code for S1-S4 (and later stages where it needs no results); test on CPU with a tiny random-weight model built from the real Qwen3.8-27B config (4 layers, hidden 64, same 3:1 linear/full pattern). Those tests check that code runs; they measure nothing.
@@ -56,4 +70,4 @@ Owner answers, recorded 29 Nov 2026. Source: owner's reply to reports/S0_questio
 
 ## Status
 
-- 29 Nov 2026: S0 done. Code-first work: see reports/code_first_report.md. S1 on the instance not started.
+- 29 Nov 2026: S0 done. Code-first work: see reports/code_first_report.md; the owner's answers to its questions are D16. S1 on the instance not started. Pushed to the public repo bermuda-xrs/thinktrim.

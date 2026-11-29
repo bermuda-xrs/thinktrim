@@ -3,7 +3,7 @@
   "benchmarks": {
     "math500": {"questions": 500, "samples": 4, "mean_think_tokens": 4000, "status": "TODO_MEASURE"},
     "aime":    {"questions": 60,  "samples": 16, "mean_think_tokens": 15000, "status": "TODO_MEASURE (AIME 2024+2025)"},
-    "lcb":     {"questions": 150, "samples": 4, "mean_think_tokens": 10000, "status": "TODO D4: real count unknown until the date filter is applied (<~100 means stop and tell owner)"},
+    "lcb":     {"questions": 150, "samples": 4, "mean_think_tokens": 10000, "status": "TODO_MEASURE: real count unknown until the 2026-08-05 filter is applied (< 100 means stop and ask)"},
     "ifeval":  {"questions": 541, "samples": 1, "mean_think_tokens": 1500, "status": "TODO_MEASURE"}
   },
   "relative_tokens": {

@@ -11,13 +11,15 @@ from tt.common import load
 
 
 def steered_eval(model, backend, tok, items: list[dict], vectors: dict, theta: dict, *, mode: str = "all",
-                 scales: dict | None = None, max_tokens: int = 4096, samples: int = 1, seed: int = 0,
+                 scales: dict | None = None, max_tokens: int | None = None, samples: int = 1, seed: int = 0,
                  boundary_ids=(), apply_to_prompt: bool = True) -> dict:
     """Returns {acc (points), tokens (mean thinking tokens), truncated, tok_per_s}. Lite: vectors scaled by theta['gamma'],
     layers la..lb. Gated: gamma from theta['gamma'] (a fixed gamma; adaptive gamma is added in S7)."""
     la, lb = theta["la"], theta["lb"]
     vec = {l: vectors[l] for l in range(la, lb + 1) if l in vectors}
-    s = load("generation.json")["sampling"]
+    gen = load("generation.json")
+    s = gen["sampling"]
+    max_tokens = max_tokens or gen["search_thinking_max_tokens"]["value"] + 2048     # owner: 32,768 for dev-subset searches
     sp = {"temperature": s["temperature"], "top_p": s["top_p"], "top_k": s["top_k"], "max_tokens": max_tokens, "seed": seed}
     prompts, meta = [], []
     for it in items:

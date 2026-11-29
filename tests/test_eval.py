@@ -19,25 +19,36 @@ def test_ci_and_paired():
 
 
 def test_non_inferiority_and_g2():
-    full = {"a": np.full(200, 0.6), "b": np.full(60, 0.5)}
+    full = {"a": np.full(200, 0.6), "b": np.full(60, 0.5), "c": np.full(100, 0.4)}
     same = {k: v.copy() for k, v in full.items()}
-    assert stats.g2(same, full)["pass"]
+    r = stats.g2(same, full)
+    assert r["pass"] and r["flagged"] == [] and r["equal_weight"][0] == 0.0 and r["merged"][0] == 0.0
     worse = {k: v - 0.05 for k, v in full.items()}                      # -5 points everywhere
     assert not stats.g2(worse, full)["pass"]
     assert stats.non_inferior(-0.9, -2.4, -1, -2.5) and not stats.non_inferior(-1.1, -2.0, -1, -2.5)
     assert not stats.non_inferior(0.0, -2.6, -1, -2.5)
 
 
-def test_g1_go_and_no_go():
+def test_g2_equal_weight_and_flag():
+    rng = np.random.default_rng(0)
+    full = {"big": np.full(500, 0.7), "small": np.full(60, 0.5)}
+    m = {"big": full["big"] + 0.02, "small": full["small"] - 0.04}         # small test drops 4 points, big gains 2
+    r = stats.g2(m, full)
+    assert abs(r["equal_weight"][0] - (-1.0)) < 1e-9                       # (+2 + -4) / 2, not dominated by the big test
+    assert r["merged"][0] > 1.0                                            # merged pile hides the drop
+    assert r["flagged"] == ["small"]
+
+
+def test_g1_rules():
     n = 120
-    cap = np.full(n, 0.40)
-    lite = np.full(n, 0.50)
-    eff = np.full(n, 0.50)
-    tok = np.full(n, 3000.0)
+    cap, lite, eff, tok = np.full(n, 0.40), np.full(n, 0.50), np.full(n, 0.50), np.full(n, 3000.0)
     assert stats.g1(lite, cap, eff, tok, tok)["go"]
-    assert not stats.g1(cap + 0.01, cap, eff, tok, tok)["go"]           # beats the cap by < 3 points
-    assert not stats.g1(lite, cap, eff, tok + 500, tok)["go"] or True   # token clause covered below
-    assert not stats.g1(lite, cap, eff + 0.2, tok, tok)["go"]           # effort setting is more accurate
+    assert not stats.g1(cap + 0.01, cap, eff, tok, tok)["go"]                    # beats the cap by < 3 points
+    assert not stats.g1(lite, cap, eff + 0.2, tok, tok)["go"]                    # effort setting far more accurate
+    assert stats.g1(lite, cap, eff + 0.005, tok, tok)["go"]                      # within the non-inferiority margin
+    assert not stats.g1(lite, cap, eff, tok * 1.2, tok)["go"]                    # >5% more tokens
+    assert not stats.g1(lite, cap, eff, tok * 1.02, tok)["go"]                   # point estimate above the effort setting
+    assert stats.g1(lite, cap, eff, tok * 0.8, tok)["checks"]["tokens_ok"]
 
 
 def test_truncation_rate():

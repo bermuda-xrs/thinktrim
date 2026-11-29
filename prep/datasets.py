@@ -104,8 +104,6 @@ def main(argv=None) -> int:
         return 0
     out, only = Path(a.out), a.only.split(",")
     after = cfg["lcb_window"]["after_date"]
-    if "lcb" in only and not after:
-        sys.exit("TODO D4: configs/datasets.json lcb_window.after_date is unset; set it before fetching LiveCodeBench")
     if "math500" in only:
         _write(math500(), out / "eval/math500.jsonl")
     if "aime" in only:
@@ -113,7 +111,9 @@ def main(argv=None) -> int:
     if "lcb" in only:
         rows = lcb(after)
         _write(rows, out / "eval/lcb.jsonl")
-        print(f"LCB problems after {after}: {len(rows)}" + ("  <-- fewer than ~100: STOP and tell the owner" if len(rows) < 100 else ""))
+        print(f"LCB problems after {after}: {len(rows)}")
+        if len(rows) < 100:
+            sys.exit(f"STOP (owner rule): only {len(rows)} LiveCodeBench problems after {after}; fewer than 100. Tell the owner and wait.")
     if "math_train" in only:
         _write(math_train(), out / "train/math_all.jsonl")
     if "logic_train" in only:

@@ -13,7 +13,7 @@
     "logic": {"package": "reasoning-gym", "tasks": "TODO_OWNER_OR_AGENT: choose logic task list with built-in verifiers"}
   },
   "lcb_window": {
-    "after_date": null,
-    "status": "TODO D4: model card gives no training cutoff; fallback = model release date. HF repo createdAt = 2026-08-05 (proxy, confirm). If fewer than ~100 problems remain: STOP and tell owner the count."
+    "after_date": "2026-08-05",
+    "status": "OWNER_DECISION 29 Nov 2026: use 2026-08-05 (card gives no cutoff; release date). Report the count; if fewer than 100, STOP and ask the owner."
   }
 }

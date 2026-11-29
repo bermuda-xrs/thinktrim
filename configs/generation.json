@@ -5,12 +5,13 @@
     "status": "VERIFIED_FROM_MODEL_CARD (thinking mode, README + generation_config.json), 29 Nov 2026. D9: used everywhere incl. trace sampling."
   },
   "thinking_max_tokens": {
-    "value": 262144,
-    "status": "CARD_RECOMMENDED (D10 says raise to the card value). OWNER_QUESTION: worst-case cost per runaway trace is huge; confirm a practical cap before any GPU run."
+    "value": 65536,
+    "status": "OWNER_DECISION 29 Nov 2026 (replaces the card value 262,144 of D10): used for G1/G2 runs. Truncated answers count as wrong for every method alike."
   },
-  "answer_max_tokens": {"value": 131072, "status": "CARD_RECOMMENDED"},
+  "search_thinking_max_tokens": {"value": 32768, "status": "OWNER_DECISION: allowed for searches on dev subsets (D13d); record in RUNLOG"},
+  "answer_max_tokens": {"value": 2048, "status": "TODO_MEASURE: card recommends up to 131,072 for the final response; 2,048 (plan S2.4 cap-answer value) is applied to every method alike"},
   "cap_answer_max_tokens": {"value": 2048, "status": "PLAN S2.4"},
-  "truncation_alert_rate": {"value": 0.02, "status": "OWNER_DECISION D10: tell owner before continuing if exceeded on any benchmark (full thinking)"},
+  "truncation_alert_rate": {"value": 0.02, "status": "OWNER_DECISION: if any baseline's truncation rate exceeds this on any test, STOP and tell the owner"},
   "samples": {"aime": 16, "default": 4, "status": "OWNER_DECISION D11"},
   "token_caps": [1000, 2000, 4000, 8000],
   "token_cap_method": "truncate a full-thinking trace at N thinking tokens, insert end-of-thinking, generate the answer only (statistically identical to a live cap)",
@@ -20,6 +21,6 @@
     "code": "{question}\n\nWrite a complete Python 3 solution. Put the final program in a single ```python code block.",
     "mc": "{question}\n\nThink step by step, then finish with 'Answer: X' where X is the letter of your choice.",
     "logic": "{question}",
-    "status": "DESIGN_CHOICE of the build agent (not from the plan); owner may change."
+    "status": "OWNER_DECISION: model card wording wherever it has one. Only math has one (the card's fixed prompt 'Please reason step by step, and put your final answer within \\boxed{}.'); the question-then-blank-line layout is mine. code and logic are mine (the card has none); mc is unused (GPQA dropped). Same prompt text for every method: methods differ only by chat-template options. Exact text logged in DECISIONS.md."
   }
 }
