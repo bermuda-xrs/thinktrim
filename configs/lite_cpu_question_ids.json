@@ -1,0 +1,83 @@
+{
+ "direction": {
+  "ids": [
+   "mt-prealgebra-86",
+   "mt-counting_and_probability-17",
+   "mt-algebra-14",
+   "mt-algebra-64",
+   "mt-prealgebra-42",
+   "mt-geometry-35",
+   "mt-intermediate_algebra-16",
+   "mt-intermediate_algebra-11",
+   "mt-counting_and_probability-23",
+   "mt-geometry-32",
+   "mt-counting_and_probability-94",
+   "mt-precalculus-96",
+   "mt-geometry-50",
+   "mt-intermediate_algebra-80",
+   "mt-prealgebra-53",
+   "mt-precalculus-80",
+   "mt-intermediate_algebra-7",
+   "mt-algebra-30",
+   "mt-intermediate_algebra-78",
+   "mt-prealgebra-23",
+   "mt-prealgebra-50",
+   "mt-counting_and_probability-7",
+   "mt-intermediate_algebra-55",
+   "mt-prealgebra-52"
+  ],
+  "sha256": "2a42f7a83cc84f09bc9f2667e88a33d1e0a234e74e5c67562c686e3d1625563f"
+ },
+ "selection": {
+  "ids": [
+   "mt-number_theory-34",
+   "mt-algebra-91",
+   "mt-counting_and_probability-68",
+   "mt-precalculus-39",
+   "mt-prealgebra-65",
+   "mt-intermediate_algebra-47",
+   "mt-geometry-68",
+   "mt-counting_and_probability-65",
+   "mt-counting_and_probability-37",
+   "mt-geometry-93",
+   "mt-number_theory-12",
+   "mt-counting_and_probability-5"
+  ],
+  "sha256": "abc31b3815e73643e4e8c625b9d6098f6ad7af2254a265ed3ac3bcfa79a20aff"
+ },
+ "test": {
+  "ids": [
+   "m500-test/prealgebra/1238.json",
+   "m500-test/precalculus/1201.json",
+   "m500-test/precalculus/826.json",
+   "m500-test/counting_and_probability/190.json",
+   "m500-test/number_theory/342.json",
+   "m500-test/precalculus/285.json",
+   "m500-test/prealgebra/846.json",
+   "m500-test/intermediate_algebra/1247.json",
+   "m500-test/algebra/2476.json",
+   "m500-test/precalculus/1105.json",
+   "m500-test/prealgebra/1113.json",
+   "m500-test/algebra/435.json",
+   "m500-test/prealgebra/1733.json",
+   "m500-test/algebra/1529.json",
+   "m500-test/number_theory/686.json",
+   "m500-test/intermediate_algebra/446.json",
+   "m500-test/prealgebra/1743.json",
+   "m500-test/algebra/1519.json",
+   "m500-test/precalculus/1252.json",
+   "m500-test/intermediate_algebra/991.json",
+   "m500-test/precalculus/681.json",
+   "m500-test/intermediate_algebra/199.json",
+   "m500-test/algebra/251.json",
+   "m500-test/algebra/2592.json",
+   "m500-test/geometry/477.json",
+   "m500-test/algebra/1457.json",
+   "m500-test/algebra/2551.json",
+   "m500-test/intermediate_algebra/1217.json",
+   "m500-test/number_theory/459.json",
+   "m500-test/prealgebra/1252.json"
+  ],
+  "sha256": "7d7b24057c8bf709e9ede40b330f9d33b04a9d9e1aae0f386c7de0907a9bee1f"
+ }
+}

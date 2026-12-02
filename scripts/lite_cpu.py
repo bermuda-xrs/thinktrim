@@ -2,12 +2,17 @@
 an indication only.
 
   python scripts/lite_cpu.py smoke       short measurements of both engines, estimated hours per stage, then STOP
+  python scripts/lite_cpu.py data        the approved run's questions (MATH levels 1-3), fixed by seed
+  python scripts/lite_cpu.py run         the approved run: Baked Lite (llama.cpp), then Full Lite (Hugging Face). Resumable.
+  python scripts/lite_cpu.py report      chart and short report from whatever has finished
+  python scripts/lite_watch.py           live progress and stall warning
 
 Engines: llama.cpp (f16 GGUF) for Baked Lite and its baselines; Hugging Face with hooks for Full Lite and its baselines.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gc
 import json
 import shutil
@@ -237,8 +242,224 @@ def show_estimates(res: dict, cfg: dict) -> None:
     print("planned:", SIZES["planned"], "\nreduced:", SIZES["reduced"])
 
 
+# ---------------- the approved run (owner, 3 Dec 2026): reduced sizes, MATH levels 1-3, cap 4,096 ----------------
+LLAMA, HF = WORK / "llama", WORK / "hf"
+UNEDITED = ROOT / ".tools/demo-work/qwen3-0.6b-f16.gguf"
+SLOT_CTX, HF_BATCH, RUN_SLOTS = 4096 + 768 + 512, 4, 2          # 2 slots: as fast as 4 here (47.6 tok/s) with 1.2 GB less memory
+
+
+def run_config() -> dict:
+    c = config()
+    c["questions"] = {"direction": 24, "selection": 12, "test": 30}
+    c.update(traces_per_direction_question=3, thinking_cap={"value": 4096}, answer_cap={"value": 768}, latency_questions=6,
+             alphas={"value": [0.25, 0.5, 1.0]})
+    c["full_lite"]["gammas"] = {"value": [0.05, 0.1]}
+    c["full_lite"]["taus"] = {"value": [0.7, 0.9]}
+    c["full_lite"]["settled"]["boundaries_per_trace"] = 4
+    c["estimate"]["rate_usd_per_h"] = {"value": 0.0, "status": "laptop CPU: no money is spent"}
+    return c
+
+
+def cmd_data() -> None:
+    from prep.datasets import fetch_rows
+    cfg = run_config()
+    level = lambda x: int(str(x)[-1])
+    bench = []
+    for off in range(0, 500, 100):
+        bench += fetch_rows("HuggingFaceH4/MATH-500", "default", "test", off)
+    all_texts = [r["problem"] for r in bench]
+    bench = [{"id": f"m500-{r['unique_id']}", "domain": "math", "question": r["problem"], "gold": r["answer"]} for r in bench if level(r["level"]) <= 3]
+    train = []
+    for sub_ in ("algebra", "counting_and_probability", "geometry", "intermediate_algebra", "number_theory", "prealgebra", "precalculus"):
+        for i, r in enumerate(fetch_rows("EleutherAI/hendrycks_math", sub_, "train", 0, 100)):
+            gold = checkers.extract_boxed(r["solution"])
+            if gold and level(r["level"]) <= 3:
+                train.append({"id": f"mt-{sub_}-{i}", "domain": "math", "question": r["problem"], "gold": gold})
+    from prep import splits
+    kept, _ = splits.overlap_filter({r["id"]: r["question"] for r in train}, all_texts)          # against ALL benchmark questions
+    sets = L.pick_questions([r for r in train if r["id"] in set(kept)], bench, cfg["questions"], cfg["seed"])
+    import hashlib
+    digest = {}
+    for k, rows in sets.items():
+        text = "".join(json.dumps(r) + "\n" for r in rows)
+        (LLAMA / "questions").mkdir(parents=True, exist_ok=True)
+        (LLAMA / f"questions/{k}.jsonl").write_text(text, encoding="utf-8")
+        digest[k] = {"ids": [r["id"] for r in rows], "sha256": hashlib.sha256(text.encode()).hexdigest()}
+    fixed = ROOT / "configs/lite_cpu_question_ids.json"
+    if fixed.exists() and json.loads(fixed.read_text()) != digest:
+        sys.exit("STOP: the fetched questions differ from configs/lite_cpu_question_ids.json")
+    L.write_json(fixed, digest)
+    print({k: len(v) for k, v in sets.items()})
+
+
+class LlamaEngine:
+    """The generator interface of tune.baked_lite on a llama.cpp server; switching GGUF restarts the server."""
+
+    def __init__(self, gguf=UNEDITED, slots: int = 2):
+        self.gguf, self.slots, self.bs, self.server, self.loaded = gguf, slots, slots, None, None
+
+    def close(self):
+        if self.server:
+            self.server.close()
+        self.server, self.loaded = None, None
+
+    def run(self, prompts, sampling, max_new, seed, on_answer, steer_factory=None):
+        from tt.llama import LlamaBackend, Server
+        assert steer_factory is None, "llama.cpp runs weight edits only"
+        if self.loaded != str(self.gguf):
+            self.close()
+            self.server = Server(self.gguf, ctx=self.slots * SLOT_CTX, parallel=self.slots, threads=THREADS, port=8101)
+            self.loaded = str(self.gguf)
+        sp = {**sampling, "max_tokens": max_new, "seed": seed}
+        be = LlamaBackend(self.server, min(self.bs, self.slots))
+        if self.bs == 1:                                   # one at a time: seconds = this answer's own wall-clock
+            for i, p in enumerate(prompts):
+                t = time.perf_counter()
+                g = be.generate([p], {**sp, "seed": seed + i})[0]
+                on_answer(i, g.ids, g.finish, time.perf_counter() - t)
+            return
+        t0 = time.perf_counter()
+        for i, g in be.generate_iter(prompts, sp):
+            on_answer(i, g.ids, g.finish, time.perf_counter() - t0)
+
+
+def gguf_for(alpha: float) -> Path:
+    return TOOLS / f"alpha{alpha}/gguf/baked-f16.gguf"
+
+
+@contextlib.contextmanager
+def llama_applied(ctx, setting):
+    """llama.cpp version of tune.baked_lite.applied: point the server at the pre-built edited GGUF."""
+    if setting is None:
+        yield None
+        return
+    old = ctx.gen.gguf
+    ctx.gen.gguf = gguf_for(setting["alpha"])
+    try:
+        yield None
+    finally:
+        ctx.gen.gguf = old
+
+
+def build_ggufs(ctx) -> None:
+    """One edited model per strength: save (with diff, manifest, licence) and convert to f16. Skips finished ones."""
+    import os
+    import subprocess
+    for alpha in ctx.cfg["alphas"]["value"]:
+        out = TOOLS / f"alpha{alpha}"
+        if gguf_for(alpha).exists() and (out / "model" / B.MANIFEST).exists():
+            continue
+        changed = L.changed_tensors(ctx, {"kind": "b1", "alpha": alpha})
+        B.save_edit(MODEL_DIR, out / "model", changed, {"method": "B1 directional ablation (Baked Lite)", "layers": ctx.facts["edit_layers"], "alpha": alpha},
+                    ctx.work / "gated.pt", base_id=ctx.facts["model_id"], revision=ctx.facts["revision"])
+        (out / "gguf").mkdir(parents=True, exist_ok=True)
+        cmd = baked_to_gguf.commands(out / "model", out / "gguf", outtype="f16")[0]
+        r = subprocess.run(cmd, env={**os.environ, "PYTHONPATH": str(baked_to_gguf.default_src() / "gguf-py")}, capture_output=True, text=True, errors="replace")
+        if r.returncode:
+            sys.exit("conversion failed:\n" + r.stderr[-1500:])
+        print(f"built edited GGUF for alpha {alpha}", flush=True)
+
+
+def session(work: Path, method: str, t0: float) -> None:
+    L.append(work / "sessions.jsonl", {"method": method, "start": t0, "seconds": time.time() - t0})
+
+
+def say(stage: str) -> None:
+    print(f"== {time.strftime('%H:%M:%S')} {stage}", flush=True)
+    WORK.mkdir(parents=True, exist_ok=True)
+    (WORK / "stage.txt").write_text(stage, encoding="utf-8")
+
+
+def run_baked(cfg, fx) -> None:
+    from transformers import AutoTokenizer
+    tok = AutoTokenizer.from_pretrained(MODEL_DIR)
+    engine = LlamaEngine(slots=RUN_SLOTS)
+    ctx = L.Ctx(None, tok, fx, cfg, LLAMA, RUN_SLOTS)
+    ctx.gen = engine
+    t0 = time.time()
+    try:
+        say("shared: direction answers (llama.cpp)")
+        rows = L.stage_traces(ctx)
+        engine.close()                                      # free the server's memory before loading the model in Hugging Face
+        say("shared: labels, direction, edited GGUF files (Hugging Face)")
+        model, _ = load_hf(torch.float32)
+        hf = L.Ctx(model, tok, fx, cfg, LLAMA, 1)
+        L.stage_direction(hf, rows)
+        build_ggufs(hf)
+        del hf, model
+        gc.collect()
+        L.applied = llama_applied
+        say("baked: selection (llama.cpp)")
+        chosen = L.stage_select(ctx, L.candidates(cfg, False, False))
+        say("baked: test and token cap (llama.cpp)")
+        L.stage_test(ctx, chosen)
+        say("baked: one-at-a-time timing (llama.cpp)")
+        L.stage_latency(ctx, chosen)
+    finally:
+        engine.close()
+        session(LLAMA, "baked-lite", t0)
+    L.stage_report(ctx, chosen)
+
+
+def run_full(cfg, fx) -> None:
+    (HF / "questions").mkdir(parents=True, exist_ok=True)
+    for f in ("questions/direction.jsonl", "questions/selection.jsonl", "questions/test.jsonl", "direction_traces.jsonl", "gated.pt"):
+        if not (HF / f).exists():
+            shutil.copyfile(LLAMA / f, HF / f)              # shared work only; no unedited or cap results cross engines
+    say("full: Hugging Face (forced-stop answers, probe, selection, test, timing)")
+    model, tok = load_hf(torch.float32)
+    F.pipeline(L.Ctx(model, tok, fx, cfg, HF, HF_BATCH))
+
+
+def cmd_run() -> None:
+    cfg = run_config()
+    fx = facts(cfg)
+    if not (LLAMA / "questions/test.jsonl").exists():
+        cmd_data()
+    if not (LLAMA / "baked_done").exists():
+        run_baked(cfg, fx)
+        (LLAMA / "baked_done").write_text("ok")
+        cmd_report()
+    run_full(cfg, fx)
+    say("finished")
+    cmd_report()
+
+
+def cmd_report() -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from eval import stats
+    panels = [("Baked Lite, llama.cpp f16", LLAMA, "report.md"), ("Full Lite, Hugging Face float32", HF, "full_report.md")]
+    ready = [(t, w, r) for t, w, r in panels if (w / r).exists()]
+    if not ready:
+        print("nothing finished yet")
+        return
+    text = ["# Lite methods on Qwen3-0.6B, laptop CPU (D27)", "",
+            "A 0.6B model, a small sample (30 test questions, 1 sample each, MATH levels 1-3, thinking cap 4,096): **an indication only**. It says nothing about Qwen3.8-27B or the 8B. Each engine is compared only with its own unedited model and token cap.", ""]
+    fig, axes = plt.subplots(1, len(ready), figsize=(6 * len(ready), 4.5), dpi=130, squeeze=False)
+    for ax, (title, work, rep) in zip(axes[0], ready):
+        rows, qids = L.read(work / "test.jsonl"), [q["id"] for q in L.read(work / "questions/test.jsonl")]
+        for m in dict.fromkeys(r["method"] for r in rows):
+            a, lo, hi = stats.ci(L.column(rows, m, "correct", qids))
+            x = float(L.column(rows, m, "think_tokens", qids).mean())
+            ax.errorbar(x, a, yerr=[[a - lo], [hi - a]], fmt="s" if m.startswith("cap~") else "o", capsize=3)
+            ax.annotate(m, (x, a), textcoords="offset points", xytext=(5, 5), fontsize=8)
+        ax.set_title(title, fontsize=10)
+        ax.set_xlabel("mean thinking tokens")
+        ax.set_ylabel("accuracy %, 95% interval")
+        ax.grid(alpha=0.3)
+        text += [(work / rep).read_text(encoding="utf-8").replace("# ", "## ", 1), ""]
+    fig.suptitle("Qwen3-0.6B, laptop CPU: indication only", fontsize=10)
+    fig.tight_layout()
+    out = ROOT / "reports"
+    fig.savefig(out / "lite_cpu_chart.png")
+    text.insert(3, "![chart](lite_cpu_chart.png)\n")
+    (out / "lite_cpu_report.md").write_text("\n".join(text), encoding="utf-8")
+    print("report written: reports/lite_cpu_report.md")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["smoke"])
-    ap.parse_args()
-    cmd_smoke()
+    ap.add_argument("cmd", choices=["smoke", "data", "run", "report"])
+    {"smoke": cmd_smoke, "data": cmd_data, "run": cmd_run, "report": cmd_report}[ap.parse_args().cmd]()
