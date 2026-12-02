@@ -47,7 +47,7 @@ def keys(path):
     return [(r["method"], r["qid"], r["sample"]) for r in L.read(path)]
 
 
-@pytest.mark.parametrize("kind", ["lm", "cg"])
+@pytest.mark.parametrize("kind", ["lm", "cg", "qwen3"])
 def test_end_to_end_without_test_questions_until_after_selection(tmp_path, kind):
     ctx = make(tmp_path, kind)
     test_file = ctx.work / "questions/test.jsonl"
@@ -163,7 +163,8 @@ def test_selection_rule_questions_facts_and_verdicts():
     assert L.verdict((0, -3, 3), (0.97, 0.9, 1.05), None, 50).startswith("NO EFFECT")
     assert "not ruled out" in L.verdict((-2, -9, 5), (0.6, 0.5, 0.7), (1, -5, 7), 50)
     facts = json.loads((L.ROOT / "configs/baked_lite_model.json").read_text())
-    assert facts["num_layers"] == 32 and facts["edit_layers"] == list(range(13, 27)) and not facts["has_reasoning_effort"]
+    assert facts["num_layers"] == 36 and facts["edit_layers"] == list(range(15, 30)) and not facts["has_reasoning_effort"]
+    assert facts["prefill_ids"] and not facts["thinking_prompt_opens_think"] and facts["think_start_id"] == 151667
     assert L.estimate(L.config())["total_h"] > 0
 
 
@@ -199,3 +200,19 @@ def test_smoke_step_runs_with_the_gpu_calls_faked(tmp_path, monkeypatch, capsys)
     res = json.loads((ctx.work / "smoke.json").read_text())
     out = capsys.readouterr().out
     assert res["batch"] >= 1 and res["batched_tok_per_s"] > 0 and "STOP" in out and "Revised estimate" in out
+
+
+def test_a_retried_batch_never_delivers_an_answer_twice(tmp_path, monkeypatch):
+    ctx = make(tmp_path, batch=2)
+    real, calls = L.Generator._batch, []
+
+    def flaky(self, prompts, chunk, sampling, max_new, seed, on_answer, steer_factory):
+        calls.append(len(chunk))
+        if len(calls) == 1:
+            on_answer(chunk[0], [5], "stop", 0.1)                # one answer ends, then the card runs out of memory
+            raise torch.cuda.OutOfMemoryError("simulated")
+        return real(self, prompts, chunk, sampling, max_new, seed, on_answer, steer_factory)
+    monkeypatch.setattr(L.Generator, "_batch", flaky)
+    got = []
+    ctx.gen.run([[30, 10], [31, 10]], {"temperature": 0}, 4, 0, lambda i, *a: got.append(i))
+    assert sorted(got) == [0, 1] and ctx.gen.bs == 1

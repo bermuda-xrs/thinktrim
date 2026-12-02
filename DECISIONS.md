@@ -125,6 +125,17 @@ The agent picked **2025-01-31** (the owner gave no date), the latest cutoff that
 - Agent's design choices, open to the owner: maths only; model card's "thinking mode, general tasks" sampling including presence penalty 1.5; selection rule (at most 1 fewer correct and at most 1 more truncated or looping answer on the 20 selection questions, then fewest thinking tokens); the direction is computed from all direction traces, correct or not.
 - First GPU step is `smoke`, which stops; `run` refuses without `--approved`. No money is authorised for it yet.
 
+## D25 Target model for Baked Lite and Full Lite: Qwen/Qwen3-8B (owner, 3 Dec 2026) — replaces D24's Qwen3.5-9B
+
+Revision b968826d9c46dd6066d109eabc6255188de91218, Apache 2.0, unquantised, one 24 GB RTX 4090. The owner's pasted Full Lite prompt still named Qwen3.5-9B; the owner's own sentence above it ("the model to test those is gonna be qwen3-8B") is taken as the decision. D1 is unchanged for everything else.
+
+## D26 Full Lite (owner, 3 Dec 2026)
+
+- The Full tier with less data and fewer settings: gated steering at paragraph breaks, ONE fixed strength (no difficulty probe), settled-answer probe with early stop (k_min 3). Weights unchanged. `python -m tune.full_lite`. **An indication only: it passes no gate.**
+- Shared with Baked Lite and built once: questions, direction answers, labels, direction file, unedited results, token-cap answers (copied when N matches).
+- Agent's design choices, open to the owner: stop if the held-out probe AUROC is below 0.6 or its 95% lower bound is <= 0.5; probe layer and C by cross-validation on 70% of questions, AUROC reported on the other 30%; starting strengths 0.05/0.1/0.2 of the typical hidden-state size (also now Baked Lite's optional runtime strengths) and tau 0.7/0.9; forced-stop answers greedy with 256 tokens (plan S8.2; the Qwen3 card advises against greedy for thinking mode, but these answers come after thinking is closed); batch size planned for 8,192 tokens with halving on out-of-memory; for Qwen3-8B every thinking prompt gets `<think>` and a newline appended, because its template does not open the block.
+- First GPU step is `smoke`, which stops; `run` refuses without `--approved`. No money is authorised.
+
 ## Status
 
 - 29 Nov 2026: S0 done. Code-first work: see reports/code_first_report.md; the owner's answers to its questions are D16. S1 on the instance not started. Pushed to the public repo bermuda-xrs/thinktrim.

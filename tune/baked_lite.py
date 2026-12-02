@@ -71,21 +71,27 @@ def model_facts(src: Path, cfg: dict) -> dict:
     """Everything token- or layer-specific, derived from THIS model's own files."""
     from transformers import AutoTokenizer
     tok = AutoTokenizer.from_pretrained(src)
-    text = json.loads((src / "config.json").read_text(encoding="utf-8"))["text_config"]
-    template = (src / "chat_template.jinja").read_text(encoding="utf-8")
-    msgs = [{"role": "user", "content": "hi"}]
-    types = text["layer_types"]
+    conf = json.loads((src / "config.json").read_text(encoding="utf-8"))
+    text = conf.get("text_config", conf)
+    n = text["num_hidden_layers"]
+    types = text.get("layer_types") or ["full_attention"] * n
     full = [i + 1 for i, t in enumerate(types) if t == "full_attention"]
+    msgs = [{"role": "user", "content": "hi"}]
+    prompt = tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+    gen = src / "generation_config.json"
+    eos = json.loads(gen.read_text(encoding="utf-8"))["eos_token_id"] if gen.exists() else [tok.convert_tokens_to_ids("<|im_end|>"), tok.convert_tokens_to_ids("<|endoftext|>")]
+    opens = prompt.endswith("<think>\n")
     return {
         "_status": "DERIVED from the public model files, not from running the model",
-        "model_id": cfg["base_model"], "revision": cfg["revision"], "num_layers": len(types), "hidden_size": text["hidden_size"],
-        "full_attention_layers_1based": full, "linear_attention_layers": len(types) - len(full),
+        "model_id": cfg["base_model"], "revision": cfg["revision"], "architecture": conf["architectures"][0],
+        "num_layers": n, "hidden_size": text["hidden_size"], "full_attention_layers_1based": full, "linear_attention_layers": n - len(full),
         "think_start_id": tok.convert_tokens_to_ids("<think>"), "think_end_id": tok.convert_tokens_to_ids("</think>"),
-        "eos_ids": [tok.convert_tokens_to_ids("<|im_end|>"), tok.convert_tokens_to_ids("<|endoftext|>")],
+        "eos_ids": eos if isinstance(eos, list) else [eos],
         "boundary_ids": sorted(i for i in tok.get_vocab().values() if "\n\n" in tok.decode([i])),
-        "thinking_prompt_suffix": tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)[-8:],
-        "has_reasoning_effort": "reasoning_effort" in template,
-        "edit_layers": edit_layers(len(types), cfg["layer_depth_frac"]["lo"], cfg["layer_depth_frac"]["hi"]),
+        "thinking_prompt_opens_think": opens,
+        "prefill_ids": [] if opens else tok("<think>\n", add_special_tokens=False)["input_ids"],      # appended to every thinking prompt
+        "has_reasoning_effort": "reasoning_effort" in (tok.chat_template or ""),
+        "edit_layers": edit_layers(n, cfg["layer_depth_frac"]["lo"], cfg["layer_depth_frac"]["hi"]),
         "kv_bytes_per_token": len(full) * 2 * text["num_key_value_heads"] * text["head_dim"] * 2,
         "licence": "apache-2.0",
     }
@@ -140,11 +146,16 @@ class Generator:
         self.model, self.eos, self.bs = model, list(eos_ids), batch_size
 
     def run(self, prompts: list[list[int]], sampling: dict, max_new: int, seed: int, on_answer, steer_factory=None) -> None:
-        i = 0
+        i, delivered = 0, set()
+
+        def once(k, *args):
+            if k not in delivered:                  # a retried batch must not deliver an answer twice
+                delivered.add(k)
+                on_answer(k, *args)
         while i < len(prompts):
             chunk = list(range(i, min(i + self.bs, len(prompts))))
             try:
-                self._batch(prompts, chunk, sampling, max_new, seed + i, on_answer, steer_factory)
+                self._batch(prompts, chunk, sampling, max_new, seed + i, once, steer_factory)
                 i += len(chunk)
             except torch.cuda.OutOfMemoryError:
                 if self.bs == 1:
@@ -222,6 +233,9 @@ class Ctx:
     def answer_cap(self) -> int:
         return self.cfg["answer_cap"]["value"]
 
+    def prompt(self, item: dict) -> list[int]:
+        return P.prompt_ids(self.tok, item["question"], item["domain"]) + self.facts.get("prefill_ids", [])
+
     def questions(self, which: str) -> list[dict]:
         rows = read(self.work / f"questions/{which}.jsonl")
         if not rows:
@@ -234,7 +248,7 @@ def answers(ctx: Ctx, path: Path, method: str, items: list[dict], n_samples: int
     done = {(r["qid"], r["sample"]) for r in read(path) if r["method"] == method}
     todo = [(it, j) for it in items for j in range(n_samples) if (it["id"], j) not in done]
     if todo:
-        ps = [prompts[(it["id"], j)] if prompts else P.prompt_ids(ctx.tok, it["question"], it["domain"]) for it, j in todo]
+        ps = [prompts[(it["id"], j)] if prompts else ctx.prompt(it) for it, j in todo]
         max_new = ctx.answer_cap if prompts else ctx.think_cap + ctx.answer_cap
 
         def save(i, ids, finish, seconds):
@@ -390,6 +404,42 @@ def stage_select(ctx: Ctx, cands: dict) -> dict:
     return chosen
 
 
+def cap_answers(ctx: Ctx, rows: Path, items: list[dict], base: list[dict], name: str, key: str, target: float) -> int:
+    """Token cap matched to `target` mean thinking tokens, derived from the unedited answers; stored as method cap~<name>.
+    Cap answers already generated for another method with the same N are copied, not generated again."""
+    n, _ = gates.matched_cap([max(r["think_tokens"], 1) for r in base], target)
+    cap_name = f"cap~{name}"
+    long = {(r["qid"], r["sample"]): r for r in base if r["think_tokens"] > n}
+    have = {(r["qid"], r["sample"]) for r in read(rows) if r["method"] == cap_name}
+    for other in ctx.work.glob("cap_*.json"):
+        o = json.loads(other.read_text())
+        if o["cap"] == n and o["name"] != name:
+            for r in read(rows):
+                k = (r["qid"], r["sample"])
+                if r["method"] == f"cap~{o['name']}" and k in long and k not in have and not r.get("reused"):
+                    append(rows, {**r, "method": cap_name})
+                    have.add(k)
+    if long:
+        answers(ctx, rows, cap_name, [i for i in items if (i["id"], 0) in long], 1, 3000,
+                prompts={k: P.cap_prompt(ctx.tok, r["prompt_ids"], r["think_ids"], n) for k, r in long.items()}, cap=n)
+    have = {(r["qid"], r["sample"]) for r in read(rows) if r["method"] == cap_name}
+    for r in base:                                    # answers shorter than the cap are unchanged by it
+        if (r["qid"], r["sample"]) not in long and (r["qid"], r["sample"]) not in have:
+            append(rows, {**r, "method": cap_name, "reused": True})
+    write_json(ctx.work / f"cap_{key}.json", {"cap": n, "target": target, "cut": len(long), "name": name})
+    return n
+
+
+def cap_latency(ctx: Ctx, path: Path, items: list[dict], base: list[dict], name: str, key: str) -> None:
+    n = json.loads((ctx.work / f"cap_{key}.json").read_text())["cap"]
+    prompts = {(r["qid"], r["sample"]): P.cap_prompt(ctx.tok, r["prompt_ids"], r["think_ids"], n) for r in base}
+    cut = answers(ctx, path, f"cap~{name}", items, 1, 4000, prompts=prompts, cap=n)
+    have = {x["qid"] for x in read(path) if x["method"] == f"cap-total~{name}"}
+    for r in (r for r in cut if r["qid"] not in have):  # cap latency = thinking up to the cap (from the unedited run) + the answer
+        b = next(x for x in base if x["qid"] == r["qid"])
+        append(path, {**r, "method": f"cap-total~{name}", "seconds": b["seconds"] * min(1.0, n / max(b["total_tokens"], 1)) + r["seconds"]})
+
+
 def stage_test(ctx: Ctx, chosen: dict) -> None:
     if all(s is None for s in chosen.values()):
         return                                            # nothing to test: do not spend GPU time (or look at test questions)
@@ -401,17 +451,7 @@ def stage_test(ctx: Ctx, chosen: dict) -> None:
         name = METHOD_NAMES[kind]
         with applied(ctx, s) as steer:
             mine = answers(ctx, rows, name, items, 1, 3000, steer)
-        target = float(np.mean([r["think_tokens"] for r in mine]))
-        n, _ = gates.matched_cap([max(r["think_tokens"], 1) for r in base], target)
-        cap_name = f"cap~{name}"
-        long = {(r["qid"], r["sample"]): r for r in base if r["think_tokens"] > n}
-        cut = answers(ctx, rows, cap_name, [i for i in items if (i["id"], 0) in long], 1, 3000,
-                      prompts={k: P.cap_prompt(ctx.tok, r["prompt_ids"], r["think_ids"], n) for k, r in long.items()}, cap=n) if long else []
-        have = {(r["qid"], r["sample"]) for r in read(rows) if r["method"] == cap_name}
-        for r in base:                                    # answers shorter than the cap are unchanged by it
-            if (r["qid"], r["sample"]) not in long and (r["qid"], r["sample"]) not in have:
-                append(rows, {**r, "method": cap_name, "reused": True})
-        write_json(ctx.work / f"cap_{kind}.json", {"cap": n, "target": target, "cut": len(long)})
+        cap_answers(ctx, rows, items, base, name, kind, float(np.mean([r["think_tokens"] for r in mine])))
 
 
 def stage_latency(ctx: Ctx, chosen: dict) -> None:
@@ -429,13 +469,7 @@ def stage_latency(ctx: Ctx, chosen: dict) -> None:
             name = METHOD_NAMES[kind]
             with applied(ctx, s) as steer:
                 answers(ctx, path, name, items, 1, 4000, steer)
-            n = json.loads((ctx.work / f"cap_{kind}.json").read_text())["cap"]
-            prompts = {(r["qid"], r["sample"]): P.cap_prompt(ctx.tok, r["prompt_ids"], r["think_ids"], n) for r in base}
-            cut = answers(ctx, path, f"cap~{name}", items, 1, 4000, prompts=prompts, cap=n)
-            have = {x["qid"] for x in read(path) if x["method"] == f"cap-total~{name}"}
-            for r in (r for r in cut if r["qid"] not in have):                                 # cap latency = thinking up to the cap (from the unedited run) + the answer
-                b = next(x for x in base if x["qid"] == r["qid"])
-                append(path, {**r, "method": f"cap-total~{name}", "seconds": b["seconds"] * min(1.0, n / max(b["total_tokens"], 1)) + r["seconds"]})
+            cap_latency(ctx, path, items, base, name, kind)
     finally:
         ctx.gen.bs = bs
 
@@ -470,6 +504,24 @@ def verdict(acc: tuple, ratio: tuple, vs_cap: tuple | None, n: int) -> str:
     return text + f" ({n} questions, 1 sample each: an indication only.)"
 
 
+def column(rows: list[dict], method: str, key: str, qids: list[str]) -> np.ndarray:
+    by = {r["qid"]: float(r[key]) for r in rows if r["method"] == method}
+    return np.array([by[q] for q in qids])
+
+
+def method_table(rows: list[dict], lat: list[dict], qids: list[str], methods: list[str]) -> list[str]:
+    lines = ["| method | accuracy % (95% CI) | mean thinking tokens | tokens / unedited (95% CI) | truncated % | wall-clock s per answer, batch 1 (n) |", "|---|---|---|---|---|---|"]
+    for m in methods:
+        a, lo, hi = stats.ci(column(rows, m, "correct", qids))
+        think = column(rows, m, "think_tokens", qids)
+        r = "-" if m == "unedited" else "{:.2f} ({:.2f}-{:.2f})".format(*stats.ratio_ci(think, np.maximum(column(rows, "unedited", "think_tokens", qids), 1)))
+        key = m.replace("cap~", "cap-total~") if m.startswith("cap~") else m
+        w = [x["seconds"] for x in lat if x["method"] == key]
+        cut = 100 * np.mean([x["finish"] == "length" for x in rows if x["method"] == m and x["qid"] in qids])
+        lines.append(f"| {m} | {a:.1f} ({lo:.1f}-{hi:.1f}) | {think.mean():.0f} | {r} | {cut:.0f} | " + (f"{np.mean(w):.1f} ({len(w)}) |" if w else "not measured |"))
+    return lines
+
+
 def stage_report(ctx: Ctx, chosen: dict) -> str:
     rows, lat, timing = read(ctx.work / "test.jsonl"), read(ctx.work / "latency.jsonl"), read(ctx.work / "timing.jsonl")
     if all(s is None for s in chosen.values()):
@@ -478,18 +530,17 @@ def stage_report(ctx: Ctx, chosen: dict) -> str:
         (ctx.work / "report.md").write_text(text, encoding="utf-8")
         return text
     qids = [q["id"] for q in ctx.questions("test")]
-    def arr(m, key):
-        by = {r["qid"]: float(r[key]) for r in rows if r["method"] == m}
-        return np.array([by[q] for q in qids])
-    batched = [t for t in timing if t["file"] != "latency.jsonl"]
+    arr = lambda m, key: column(rows, m, key, qids)
+    batched = [t for t in timing if t["file"] != "latency.jsonl" and not t["method"].startswith(("full-", "gated-only"))]
     secs, toks = sum(t["seconds"] for t in batched), sum(t["total_tokens"] if "total_tokens" in t else t["tokens"] for t in batched)
-    hours = sum(s["seconds"] for s in read(ctx.work / "sessions.jsonl")) / 3600
+    hours = sum(s["seconds"] for s in read(ctx.work / "sessions.jsonl") if s.get("method", "baked-lite") == "baked-lite") / 3600
     rate = ctx.cfg["estimate"]["rate_usd_per_h"]
     lines = [f"# Baked Lite report: {ctx.facts['model_id']} (indication only; passes no gate)", "",
              f"Actual pipeline time {hours:.2f} h over all sessions (a session killed outright is not counted; download and model loading are not included). "
              f"Measured batched generation speed {toks / max(secs, 1e-9):.0f} tokens/s. Cost of the pipeline time at ${rate['value']}/h: "
              f"${hours * rate['value']:.2f} ({rate['status']}). Take the billed cost from the provider.", ""]
-    methods = [m for m in dict.fromkeys(r["method"] for r in rows)]
+    mine = ["unedited"] + [x for k in chosen if chosen[k] is not None for x in (METHOD_NAMES[k], f"cap~{METHOD_NAMES[k]}")]
+    methods = [m for m in dict.fromkeys(r["method"] for r in rows) if m in mine]
     for kind, s in chosen.items():
         if s is None:
             lines.append(f"- {METHOD_NAMES[kind]}: no setting passed selection.")
@@ -499,14 +550,7 @@ def stage_report(ctx: Ctx, chosen: dict) -> str:
         ratio = stats.ratio_ci(arr(m, "think_tokens"), np.maximum(arr("unedited", "think_tokens"), 1))
         cap = stats.paired_diff(arr(m, "correct"), arr(f"cap~{m}", "correct"))
         lines += [f"**{m}** ({setting_name(s)}, layers {ctx.facts['edit_layers'][0]}-{ctx.facts['edit_layers'][-1]}): {verdict(acc, ratio, cap, len(qids))}", ""]
-    lines += ["| method | accuracy % (95% CI) | mean thinking tokens | tokens / unedited (95% CI) | truncated % | wall-clock s per answer, batch 1 (n) |", "|---|---|---|---|---|---|"]
-    for m in methods:
-        a, lo, hi = stats.ci(arr(m, "correct"))
-        r = "-" if m == "unedited" else "{:.2f} ({:.2f}-{:.2f})".format(*stats.ratio_ci(arr(m, "think_tokens"), np.maximum(arr("unedited", "think_tokens"), 1)))
-        key = m.replace("cap~", "cap-total~") if m.startswith("cap~") else m
-        w = [x["seconds"] for x in lat if x["method"] == key]
-        lines.append(f"| {m} | {a:.1f} ({lo:.1f}-{hi:.1f}) | {arr(m, 'think_tokens').mean():.0f} | {r} | {100 * np.mean([x['finish'] == 'length' for x in rows if x['method'] == m]):.0f} | "
-                     + (f"{np.mean(w):.1f} ({len(w)}) |" if w else "not measured |"))
+    lines += method_table(rows, lat, qids, methods)
     lines += ["", "Truncated answers count as wrong. The token cap reuses unedited answers shorter than the cap; its batch-1 wall-clock is estimated from the unedited timing plus the measured answer time.", ""]
     text = "\n".join(lines)
     (ctx.work / "report.md").write_text(text, encoding="utf-8")
@@ -523,7 +567,7 @@ def pipeline(ctx: Ctx, runtime: bool = False, b2: bool = False, base_dir: Path |
         stage_latency(ctx, chosen)
         stage_save(ctx, chosen, base_dir)
     finally:
-        append(ctx.work / "sessions.jsonl", {"start": t0, "seconds": time.time() - t0})
+        append(ctx.work / "sessions.jsonl", {"method": "baked-lite", "start": t0, "seconds": time.time() - t0})
     return stage_report(ctx, chosen)
 
 
@@ -555,7 +599,7 @@ def show_estimate(cfg, runtime=False, b2=False, **speeds) -> None:
         print("  UNMEASURED GUESSES: " + ", ".join(k for k, v in cfg["estimate"].items() if "TODO" in v["status"]))
 
 
-STEPS = {"smoke": ["download the pinned revision (about 19.3 GB)", "load unquantised on one 24 GB card, vision tower moved to the CPU",
+STEPS = {"smoke": ["download the pinned revision (about 16.4 GB)", "load unquantised on one 24 GB card",
                    "batch size from free memory", "generate a short batch: measure tokens/s and peak memory", "one forward pass over a thinking-cap-long sequence (capture memory)",
                    "print the revised estimate and STOP for the owner's approval"],
          "run": ["4 full-thinking answers per direction question (about 200)", "label thoughts, compute the direction", "select alpha on the 20 selection questions only, write chosen.json",
@@ -565,10 +609,14 @@ STEPS = {"smoke": ["download the pinned revision (about 19.3 GB)", "load unquant
 def load_base(cfg: dict):
     """GPU only. Returns (model, tokenizer, local model directory)."""
     from huggingface_hub import snapshot_download
-    from transformers import AutoTokenizer
+    from transformers import AutoModelForCausalLM, AutoTokenizer
     from tt.modelutil import load_real
     d = Path(snapshot_download(cfg["base_model"], revision=cfg["revision"]))
-    model = load_real(str(d))
+    arch = json.loads((d / "config.json").read_text(encoding="utf-8"))["architectures"][0]
+    if arch.startswith("Qwen3_5"):                        # the multimodal wrapper class
+        model = load_real(str(d))
+    else:
+        model = AutoModelForCausalLM.from_pretrained(d, dtype=torch.bfloat16, device_map="cuda").eval()
     visual = getattr(input_module(model), "visual", None)
     if visual is not None:
         visual.to("cpu")                                  # never called with text input; frees GPU memory
@@ -576,9 +624,12 @@ def load_base(cfg: dict):
     return model, AutoTokenizer.from_pretrained(d), d
 
 
-def batch_from_memory(ctx_cfg: dict, facts: dict, free_gb: float) -> int:
-    total = ctx_cfg["thinking_cap"]["value"] + ctx_cfg["answer_cap"]["value"] + 2048
-    return hf_batch_size(total, free_gb, facts["kv_bytes_per_token"], per_seq_state_gb=0.15, reserve_gb=1.5)
+def batch_from_memory(cfg: dict, facts: dict, free_gb: float) -> int:
+    """Planned for `batch_plan_tokens` per sequence (never more than a full-length answer); out-of-memory halves it."""
+    full = cfg["thinking_cap"]["value"] + cfg["answer_cap"]["value"] + 2048
+    total = min(full, cfg.get("batch_plan_tokens", {}).get("value", full))
+    state = 0.15 if facts.get("linear_attention_layers") else 0.0
+    return hf_batch_size(total, free_gb, facts["kv_bytes_per_token"], per_seq_state_gb=state, reserve_gb=1.5)
 
 
 def cmd_smoke(work: Path, cfg: dict, facts: dict) -> None:
@@ -591,12 +642,12 @@ def cmd_smoke(work: Path, cfg: dict, facts: dict) -> None:
     got = []
     torch.cuda.reset_peak_memory_stats()
     t = time.time()
-    ctx.gen.run([P.prompt_ids(tok, i["question"], "math") for i in items], ctx.sampling, 256, 0, lambda i, ids, f, s: got.append(len(ids)))
+    ctx.gen.run([ctx.prompt(i) for i in items], ctx.sampling, 256, 0, lambda i, ids, f, s: got.append(len(ids)))
     speed, peak_gen, bs = sum(got) / (time.time() - t), torch.cuda.max_memory_allocated() / 1e9, ctx.gen.bs
     t = time.time()
     ctx.gen.bs = 1
     one = []
-    ctx.gen.run([P.prompt_ids(tok, items[0]["question"], "math")], ctx.sampling, 128, 0, lambda i, ids, f, s: one.append(len(ids)))
+    ctx.gen.run([ctx.prompt(items[0])], ctx.sampling, 128, 0, lambda i, ids, f, s: one.append(len(ids)))
     single = sum(one) / (time.time() - t)
     torch.cuda.reset_peak_memory_stats()
     n = cfg["thinking_cap"]["value"] + 1024

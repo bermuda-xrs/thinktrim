@@ -1,9 +1,9 @@
-# Baked Lite on one RTX 4090 (HF only, no vLLM). UNTESTED on a GPU. Versions as in requirements-gpu.txt.
+# Baked Lite and Full Lite on one RTX 4090 (Qwen3-8B, Hugging Face only, no vLLM). UNTESTED on a GPU.
 torch==2.14.0
 transformers==5.22.2
-flash-linear-attention==0.6.0
 accelerate                # needed for device_map when loading
 safetensors
 huggingface_hub
 numpy
+scikit-learn              # the settled probe (Full Lite)
 math-verify

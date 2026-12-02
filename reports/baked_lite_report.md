@@ -1,5 +1,7 @@
 # Baked Lite: build report, 2 Dec 2026
 
+> **3 Dec 2026 (D25): the target model is now Qwen/Qwen3-8B.** The Qwen3.5-9B table and the estimate below are superseded; see reports/full_lite_report.md for the 8B facts and the current estimates. The pipeline description still holds.
+
 **Summary:** the pipeline is built and passes CPU tests on a tiny random model with both layer types. It has not run on Qwen3.5-9B or any real model. It passes no gate.
 
 ## Qwen3.5-9B, from its public files (`configs/upstream_9b`, `configs/baked_lite_model.json`)

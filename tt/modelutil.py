@@ -29,6 +29,12 @@ def load_real(model_id: str, device_map="cuda"):
 def tiny_model(n_layers: int = 4, hidden: int = 64, vocab: int = 300, seed: int = 0, kind: str = "lm"):
     """Random-weight Qwen3_5 text model: same architecture family and the real 3:1
     linear/full layer pattern as Qwen3.8-27B. For code-runs-on-CPU tests only."""
+    if kind == "qwen3":      # plain attention layers, the architecture of Qwen3-8B
+        from transformers import Qwen3Config, Qwen3ForCausalLM
+        torch.manual_seed(seed)
+        return Qwen3ForCausalLM(Qwen3Config(vocab_size=vocab, hidden_size=hidden, intermediate_size=hidden * 2, num_hidden_layers=n_layers,
+                                            num_attention_heads=4, num_key_value_heads=2, head_dim=16, max_position_embeddings=512,
+                                            bos_token_id=1, eos_token_id=2, pad_token_id=0, tie_word_embeddings=False)).eval()
     from transformers import Qwen3_5ForCausalLM, Qwen3_5TextConfig
 
     full = real_text_config()

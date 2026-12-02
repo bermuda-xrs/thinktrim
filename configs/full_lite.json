@@ -1,0 +1,15 @@
+{
+  "_note": "Full Lite (DECISIONS D26). Base model, questions, sampling, caps, layers and selection rule come from configs/baked_lite.json (shared).",
+  "gammas": {"value": [0.05, 0.1, 0.2], "status": "TODO_MEASURE starting values: one fixed strength for every question, as a fraction of the typical hidden-state size"},
+  "taus": {"value": [0.7, 0.9], "status": "TODO_MEASURE starting values (settled-probe threshold)"},
+  "k_min": 3,
+  "settled": {"boundaries_per_trace": 10, "answer_cap": 256, "held_out_question_frac": 0.3, "probe_layer_every": 4,
+              "min_auroc": 0.6,
+              "min_lower_bound": 0.5,
+              "status": "answer cap: plan S8.2 (256 tokens for maths), greedy. DESIGN_CHOICE of the build agent for 'AUROC near 0.5': stop if held-out AUROC < 0.6 or its 95% lower bound is <= 0.5."},
+  "estimate": {
+    "share_correct_direction_traces": {"value": 0.7, "status": "TODO_MEASURE"},
+    "settled_answer_tokens": {"value": 150, "status": "TODO_MEASURE"},
+    "prefill_tok_per_s": {"value": 1500, "status": "TODO_MEASURE: reading the forced-stop prompts"}
+  }
+}

@@ -75,9 +75,10 @@ class ThinkTrimRuntime:
 
     @torch.no_grad()
     def generate_batch(self, prompts: list[list[int]], max_new_tokens: int, temperature: float = 0.0, top_p: float = 0.95,
-                       top_k: int = 20, seed: int = 0) -> list[dict]:
+                       top_k: int = 20, seed: int = 0, presence_penalty: float = 0.0, on_answer=None) -> list[dict]:
         """The same algorithm for many prompts at once, through HF generate (left-padded). Per row: its own difficulty gamma,
-        its own thought count and settled probe; an early exit forces that row's next tokens to the end-of-thinking marker."""
+        its own thought count and settled probe; an early exit forces that row's next tokens to the end-of-thinking marker.
+        on_answer(row, result) is called the moment each row ends."""
         from transformers import LogitsProcessor, LogitsProcessorList
         m, ids, rt = self.model, self.ids, self
         reset_state(m)
@@ -92,8 +93,17 @@ class ThinkTrimRuntime:
         rows = [{"exit": EarlyExit(rt.exit.u, rt.exit.c, rt.exit.tau, rt.exit.k_min), "in_think": rt._open(p), "forced": [],
                  "early": False, "k": 0} for p in prompts]
 
+        sent: set = set()
+
+        def result(i, g):
+            r = rows[i]
+            end = next((j for j, t in enumerate(g) if t in ids["eos"]), None)
+            return {"ids": g if end is None else g[:end + 1], "finish": "length" if end is None else "stop",
+                    "early_exit": r["early"], "gamma": r["gamma"], "p_hard": r["p_hard"], "thoughts": r["k"]}
+
         class Control(LogitsProcessor):
             first = True
+            seen = None
 
             def __call__(self, input_ids, scores):
                 if self.first:                                  # after the prefill: each row's strength from the difficulty probe
@@ -110,6 +120,18 @@ class ThinkTrimRuntime:
                             r["k"] += 1
                             if r["exit"].update(cap["ls"][i]):
                                 r["early"], r["forced"] = True, list(ids["end_marker"])
+                if input_ids.shape[1] > T:
+                    last = input_ids[:, -1:]
+                    if presence_penalty:                        # -penalty on every token already generated in that answer
+                        if self.seen is None:
+                            self.seen = torch.zeros_like(scores, dtype=torch.bool)
+                        self.seen.scatter_(1, last, True)
+                        scores = scores - presence_penalty * self.seen.to(scores.dtype)
+                    if on_answer:
+                        for i, tok in enumerate(last[:, 0].tolist()):
+                            if tok in ids["eos"] and i not in sent:
+                                sent.add(i)
+                                on_answer(i, result(i, input_ids[i, T:].tolist()))
                 for i, r in enumerate(rows):
                     if r["forced"]:
                         t = r["forced"].pop(0)
@@ -135,10 +157,11 @@ class ThinkTrimRuntime:
             finally:
                 for h in hs:
                     h.remove()
-        out = []
-        for r, g in zip(rows, gen):
-            end = next((j for j, t in enumerate(g) if t in ids["eos"]), None)
-            out.append({"ids": g if end is None else g[:end + 1], "early_exit": r["early"], "gamma": r["gamma"], "p_hard": r["p_hard"], "thoughts": r["k"]})
+        out = [result(i, g) for i, g in enumerate(gen)]
+        if on_answer:
+            for i, o in enumerate(out):
+                if i not in sent:
+                    on_answer(i, o)
         return out
 
     def _open(self, prompt):
