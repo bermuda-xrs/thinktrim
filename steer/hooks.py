@@ -41,6 +41,7 @@ class Steerer:
         """in_think per row after a prompt: last <think> comes after last </think>."""
         if self.start is None:
             return torch.zeros(ids.shape[0], dtype=torch.bool)
+        ids = ids.cpu()
         idx = torch.arange(ids.shape[1]).expand_as(ids)
         ls = torch.where(ids == self.start, idx, torch.full_like(idx, -1)).max(1).values
         le = torch.where(ids == self.end, idx, torch.full_like(idx, -1)).max(1).values if self.end is not None \

@@ -19,7 +19,7 @@ Model facts used: 64 layers (48 Gated DeltaNet + 16 full attention), hidden 5120
 | # | Risk | One-line check |
 |---|---|---|
 | B1 | `configs/costs.json` assumes 3,000 tokens/s. Decode is memory-bound: 54 GB / 3.35 TB/s = 16 ms per step on an H100 (about 62 steps/s per sequence), and the small KV pool (A5) limits concurrency to roughly 16 to 20 sequences, i.e. 1,000 to 1,500 tokens/s, 2 to 3 times lower than assumed. An A100 (2.0 TB/s) is slower still. S2 and S3 costs could be 2 to 3 times higher. | S1 smoke test measures tokens/s at batch 1, 8 and 16; write the result into `configs/costs.json` BEFORE trusting any estimate, and send the owner the revised numbers. |
-| B2 | **The batch-1 runtime (`ThinkTrimRuntime`, used by `tt.stages.eval_runtime` and `s10_run`) decodes at roughly 15 to 25 tokens/s.** The G2 evaluation (about 3,500 generations x ~3k tokens = 10 M tokens) would take over 100 hours, and a 75-trial S10 search is not feasible at all. | Not fixed. S9/S10 need a batched steered generator (or vLLM steering, D13c) before they can run on the real model. Measure the batch-1 speed in S1 to settle the numbers. |
+| B2 | **The batch-1 runtime (`ThinkTrimRuntime`, used by `tt.stages.eval_runtime` and `s10_run`) decodes at roughly 15 to 25 tokens/s.** The G2 evaluation (about 3,500 generations x ~3k tokens = 10 M tokens) would take over 100 hours, and a 75-trial S10 search is not feasible at all. | PARTLY FIXED: `ThinkTrimRuntime.generate_batch` (CPU-tested, equals the one-prompt runtime) is used for evaluation and S10. Its real speed is unmeasured and still bounded by HF `generate` and KV memory. Measure batched tokens/s in S1. |
 | B3 | HF steered `generate` speed (D13a) is unmeasured. | The S4.4 sweep prints tokens/s; send the owner the revised S4 search estimate before the search. |
 
 ## C. Versions
@@ -53,6 +53,7 @@ Model facts used: 64 layers (48 Gated DeltaNet + 16 full attention), hidden 5120
 | E5 | Left-padded batches with the DeltaNet layers. | Equal to unpadded runs on the tiny model (tests, both wrappers). On the real model: 3 prompts of different length, greedy, batch vs solo, identical tokens. |
 | E6 | Multi-GPU (`device_map="auto"`) is untested with the hooks. | Use one GPU. |
 | E7 | Answers decoded with special tokens would put the text `<|im_end|>` into exact-match checkers. | FIXED: `eval.prompts.decode_answer` (skip special tokens), used everywhere. |
+| E8 | Inputs were built on the CPU while the model is on the GPU (runtime, HF backend, capture, the hook's prompt scan). | FIXED by inspection; no GPU here, so untested. Check: the S1 smoke test runs one steered and one captured prompt. |
 
 ## F. Data and checkers
 

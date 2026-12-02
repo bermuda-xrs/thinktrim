@@ -78,6 +78,8 @@ class HFBackend:
             kw = dict(do_sample=not greedy, max_new_tokens=sp["max_tokens"], eos_token_id=self.eos, pad_token_id=self.pad)
             if not greedy:
                 kw.update(temperature=sp["temperature"], top_p=sp["top_p"], top_k=sp["top_k"])
+            dev = next(self.model.parameters()).device
+            ids, att = ids.to(dev), att.to(dev)
             with torch.no_grad(), (steerer if steerer is not None else contextlib.nullcontext()):
                 gen = self.model.generate(input_ids=ids, attention_mask=att, **kw)[:, T:].tolist()
             for g in gen:

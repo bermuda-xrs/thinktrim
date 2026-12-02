@@ -111,6 +111,12 @@ The agent picked **2025-01-31** (the owner gave no date), the latest cutoff that
 
 **Redistributing a modified Qwen3.8-27B (Apache License 2.0, section 4; my reading, not legal advice):** give recipients a copy of the licence; mark modified files with prominent notices that they were changed; keep the original copyright, patent, trademark and attribution notices; include the contents of a NOTICE file if the original has one (the repository has none); the licence grants no trademark rights (section 6). Every Baked output gets `LICENSE`, `NOTICE_OF_CHANGES.md` and a manifest. **Nothing is published** (D7 still deferred, R4).
 
+## D23 Full stays in G1 (owner, 2 Dec 2026)
+
+- G1 compares Full too, so S6-S8 are built BEFORE G1 (changes the plan's order). The G1 pass rule itself is unchanged (D16.4).
+- Done on CPU: batched Full-tier generation (`ThinkTrimRuntime.generate_batch`), equal to the one-prompt runtime in greedy tests; `tt.stages.eval_runtime` uses it.
+- The owner reports cloud GPUs under $1/h (card not named). `configs/costs.json` uses $1.00 as an assumption. **The $500 budget through G1 and the $80 session cap are unchanged**; estimates are in G1_PLAN.md.
+
 ## Status
 
 - 29 Nov 2026: S0 done. Code-first work: see reports/code_first_report.md; the owner's answers to its questions are D16. S1 on the instance not started. Pushed to the public repo bermuda-xrs/thinktrim.

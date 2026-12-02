@@ -7,7 +7,7 @@
 | Steering hook, capture, directions | yes, both layer types and both wrappers | real architecture built on the meta device | effect on the real model |
 | llama.cpp control vector (Lite) | yes, against llama.cpp b12843 | llama.cpp source | real-model parity, quantised parity |
 | Baselines, checkers, statistics, gates | yes (fake backend) | dataset schemas, model card sampling | all results |
-| Probes, early exit, runtime, server | yes | - | all results; runtime too slow for tuning (PREFLIGHT B2) |
+| Probes, early exit, runtime (one-prompt and batched), server | yes | - | all results; batched speed unmeasured; GPU device placement untested |
 | **Baked B1** (weight ablation) | yes: equals runtime ablation, alpha 0 identity, only intended tensors, diff round trip, reload and generate | matrix names on the real checkpoint index | any effect; edit of the real shards |
 | **Baked B2** (Steer2Edit) | formulae on small matrices; end to end on both layer types | paper v1/v4 (in part) and the authors' efficiency code | any effect; the DeltaNet adaptation |
 | Baked diff file, manifest, licence notice | yes | Apache 2.0 text in the model repo | - |

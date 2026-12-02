@@ -202,17 +202,18 @@ def runtime_for(ctx: Ctx, theta: dict) -> ThinkTrimRuntime:
 
 
 def eval_runtime(ctx: Ctx, rt: ThinkTrimRuntime, its: list[dict], max_new: int, samples: int = 1):
-    """Per-question accuracy in [0,1] and mean thinking tokens for the full system (batch 1; slow on the real model)."""
-    sp, acc, tok_n = load("generation.json")["sampling"], [], []
-    for i, it in enumerate(its):
-        ok = []
-        for j in range(samples):
-            out = rt.generate(P.prompt_ids(ctx.tok, it["question"], it["domain"]), max_new, sp["temperature"], sp["top_p"], sp["top_k"], ctx.seed + 1000 * i + j)
+    """Per-question accuracy in [0,1] and mean thinking tokens for the full system, batched (the backend's batch size)."""
+    sp, ok, tok_n = load("generation.json")["sampling"], [], []
+    flat = [it for it in its for _ in range(samples)]
+    prompts = [P.prompt_ids(ctx.tok, it["question"], it["domain"]) for it in flat]
+    bs = getattr(ctx.backend, "bs", 1)
+    for i in range(0, len(flat), bs):
+        outs = rt.generate_batch(prompts[i:i + bs], max_new, sp["temperature"], sp["top_p"], sp["top_k"], ctx.seed + i)
+        for it, out in zip(flat[i:i + bs], outs):
             think, ans, closed = P.split_response(ctx.tok, out["ids"])
             ok.append(closed and checkers.check(it["domain"], P.decode_answer(ctx.tok, ans), it))
             tok_n.append(len(think))
-        acc.append(float(np.mean(ok)))
-    return np.array(acc), float(np.mean(tok_n))
+    return np.array(ok, float).reshape(len(its), samples).mean(1), float(np.mean(tok_n))
 
 
 def eval_full(ctx: Ctx, its: list[dict], max_tokens: int, samples: int = 1):
@@ -257,7 +258,7 @@ def plan(stage: str) -> Plan:
         "s7": Plan("S7 difficulty probe", [f"hidden state at the last prompt token for {nq} questions, every 4th layer", "logistic regression per layer"], extra_gpu_h=1.0),
         "s8": Plan("S8 settled probe", ["forced-end answers at <=10 boundaries per correct trace", "probe features, train, choose layer"], gen_tokens=nq * 0.7 * 10 * 300, extra_gpu_h=2.0),
         "pack": Plan("S11.1 write model pack", ["assemble tensors and manifest, checksums"]),
-        "s10": Plan("S10 joint search", [f"{s['trials']} trials x {s['dev_questions']} dev questions with the full system (batch 1)"], gen_tokens=s["trials"] * s["dev_questions"] * 3000, backend="hf"),
+        "s10": Plan("S10 joint search", [f"{s['trials']} trials x {s['dev_questions']} dev questions with the full system (batched)"], gen_tokens=s["trials"] * s["dev_questions"] * 3000, backend="hf"),
     }[stage]
 
 

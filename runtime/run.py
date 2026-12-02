@@ -43,23 +43,24 @@ class ThinkTrimRuntime:
                         think_start=ids["think_start"], think_end=ids["think_end"])
         self.exit.reset()
         with steer:                                     # registered first, so probes below see steered activations
-            hs = [layers[self.lp - 1].register_forward_hook(lambda mod, a, o: cap.__setitem__("lp", (o[0] if isinstance(o, tuple) else o)[0, -1].float().numpy())),
-                  layers[self.ls - 1].register_forward_hook(lambda mod, a, o: cap.__setitem__("ls", (o[0] if isinstance(o, tuple) else o)[0, -1].float().numpy()))]
+            hs = [layers[self.lp - 1].register_forward_hook(lambda mod, a, o: cap.__setitem__("lp", (o[0] if isinstance(o, tuple) else o)[0, -1].float().cpu().numpy())),
+                  layers[self.ls - 1].register_forward_hook(lambda mod, a, o: cap.__setitem__("ls", (o[0] if isinstance(o, tuple) else o)[0, -1].float().cpu().numpy()))]
+            dev = next(m.parameters()).device
             try:
-                out = m(input_ids=torch.tensor([prompt]), use_cache=True, logits_to_keep=1)   # prefill: never steered in gated mode
+                out = m(input_ids=torch.tensor([prompt], device=dev), use_cache=True, logits_to_keep=1)   # prefill: never steered in gated mode
                 ph = p_hard(cap["lp"], self.diff)
                 steer.gamma = gamma_for(ph, self.theta["gamma_min"], self.theta["gamma_max"])
                 past, logits = out.past_key_values, out.logits[0, -1]
                 in_think = self._open(prompt)
                 out_ids, forced, early, k = [], [], False, 0
                 for _ in range(max_new_tokens):
-                    tok = forced.pop(0) if forced else self._sample(logits, temperature, top_p, top_k, gen)
+                    tok = forced.pop(0) if forced else self._sample(logits.float().cpu(), temperature, top_p, top_k, gen)
                     out_ids.append(tok)
                     if on_token:
                         on_token(tok)
-                    if tok in ids["eos"]:
+                    if tok in ids["eos"] or len(out_ids) == max_new_tokens:     # nothing follows: no decision left to take
                         break
-                    out = m(input_ids=torch.tensor([[tok]]), past_key_values=past, use_cache=True)
+                    out = m(input_ids=torch.tensor([[tok]], device=dev), past_key_values=past, use_cache=True)
                     past, logits = out.past_key_values, out.logits[0, -1]
                     if tok == ids["think_end"]:
                         in_think = False
@@ -71,6 +72,74 @@ class ThinkTrimRuntime:
                 for h in hs:
                     h.remove()
         return {"ids": out_ids, "early_exit": early, "gamma": steer.gamma, "p_hard": ph, "thoughts": k}
+
+    @torch.no_grad()
+    def generate_batch(self, prompts: list[list[int]], max_new_tokens: int, temperature: float = 0.0, top_p: float = 0.95,
+                       top_k: int = 20, seed: int = 0) -> list[dict]:
+        """The same algorithm for many prompts at once, through HF generate (left-padded). Per row: its own difficulty gamma,
+        its own thought count and settled probe; an early exit forces that row's next tokens to the end-of-thinking marker."""
+        from transformers import LogitsProcessor, LogitsProcessorList
+        m, ids, rt = self.model, self.ids, self
+        reset_state(m)
+        dev, layers, cap = next(m.parameters()).device, decoder_layers(m), {}
+        T, pad = max(map(len, prompts)), ids["eos"][-1]
+        if pad >= m.get_input_embeddings().num_embeddings:      # tiny test models: the real pad id is outside their vocabulary
+            pad = 0
+        x = torch.tensor([[pad] * (T - len(p)) + p for p in prompts], device=dev)
+        att = torch.tensor([[0] * (T - len(p)) + [1] * len(p) for p in prompts], device=dev)
+        steer = Steerer(m, self.vectors, gamma=0.0, mode="gated", scales=self.scales, boundary_ids=self.boundary,
+                        think_start=ids["think_start"], think_end=ids["think_end"])
+        rows = [{"exit": EarlyExit(rt.exit.u, rt.exit.c, rt.exit.tau, rt.exit.k_min), "in_think": rt._open(p), "forced": [],
+                 "early": False, "k": 0} for p in prompts]
+
+        class Control(LogitsProcessor):
+            first = True
+
+            def __call__(self, input_ids, scores):
+                if self.first:                                  # after the prefill: each row's strength from the difficulty probe
+                    self.first = False
+                    for r, h in zip(rows, cap["lp"]):
+                        r["p_hard"] = p_hard(h, rt.diff)
+                        r["gamma"] = gamma_for(r["p_hard"], rt.theta["gamma_min"], rt.theta["gamma_max"])
+                    steer.gamma = torch.tensor([r["gamma"] for r in rows])
+                else:                                           # input_ids[:, -1] is the token the last forward just processed
+                    for i, (r, tok) in enumerate(zip(rows, input_ids[:, -1].tolist())):
+                        if tok == ids["think_end"]:
+                            r["in_think"] = False
+                        elif r["in_think"] and tok in rt.boundary and not r["early"]:
+                            r["k"] += 1
+                            if r["exit"].update(cap["ls"][i]):
+                                r["early"], r["forced"] = True, list(ids["end_marker"])
+                for i, r in enumerate(rows):
+                    if r["forced"]:
+                        t = r["forced"].pop(0)
+                        scores[i] = float("-inf")
+                        scores[i, t] = 0.0
+                return scores
+
+        def keep(name):
+            def hook(mod, a, o):
+                if name == "ls" or name not in cap:             # "lp" is read at the prefill only
+                    cap[name] = (o[0] if isinstance(o, tuple) else o)[:, -1].float().cpu().numpy()
+            return hook
+
+        torch.manual_seed(seed)
+        kw = dict(do_sample=temperature > 0, max_new_tokens=max_new_tokens, eos_token_id=ids["eos"], pad_token_id=pad,
+                  logits_processor=LogitsProcessorList([Control()]))
+        if temperature > 0:
+            kw.update(temperature=temperature, top_p=top_p, top_k=top_k)
+        with steer:                                             # registered first, so the probe hooks see steered activations
+            hs = [layers[self.lp - 1].register_forward_hook(keep("lp")), layers[self.ls - 1].register_forward_hook(keep("ls"))]
+            try:
+                gen = m.generate(input_ids=x, attention_mask=att, **kw)[:, T:].tolist()
+            finally:
+                for h in hs:
+                    h.remove()
+        out = []
+        for r, g in zip(rows, gen):
+            end = next((j for j, t in enumerate(g) if t in ids["eos"]), None)
+            out.append({"ids": g if end is None else g[:end + 1], "early_exit": r["early"], "gamma": r["gamma"], "p_hard": r["p_hard"], "thoughts": r["k"]})
+        return out
 
     def _open(self, prompt):
         s, e = self.ids["think_start"], self.ids["think_end"]

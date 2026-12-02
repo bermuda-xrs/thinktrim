@@ -25,7 +25,7 @@ Accuracy with 95% CI, mean thinking tokens, truncation rate, and **wall-clock se
 
 No end-to-end Baked search script exists yet (only the edit, diff, verify and conversion tools).
 
-## GPU-hour estimate for Baked (adds to the S0/pipeline estimate; $2.50/h assumed)
+## GPU-hour estimate for Baked (dollars in this table are at the old $2.50/h; at $1.00/h the dollar figure equals the hours)
 
 Assumptions: dev trial = 100 questions x 5,000 thinking tokens; 5 min per trial to write the edited shards and reload vLLM; 30 B1 and 40 B2 trials; hard-set eval = 960 AIME answers x 9,000 tokens + 524 LiveCodeBench x 6,000; straggler factor 1.5; batch-1 speed 62 tokens/s.
 
@@ -40,12 +40,19 @@ Assumptions: dev trial = 100 questions x 5,000 thinking tokens; 5 min per trial 
 | **total** | **18.4 h, $46** | **30.6 h, $77** |
 | with 25% contingency | 23.0 h, $58 | 38.3 h, $96 |
 
-## Totals against the $500 budget (before contingency)
+## Owner decision (D23): Full stays in G1
 
-| scenario | estimate |
-|---|---|
-| old G1 (S1-S4, `python -m tt.pipeline --dry-run`) | $321 |
-| + Baked | $367 at 3,000 tok/s; about $500 at 1,200 tok/s (S2/S3 also grow by about $104) |
-| + Full in G1 as well (S6-S8 about $185, Full's batch-1 hard-set eval about 164 h, $409) | **about $990 to $1,090: about twice the budget** |
+S6-S8 run before G1. Rate: under $1/h (owner; card not named), taken as $1.00. All hours are guesses; the slow column assumes memory-bound speeds (vLLM 1,200 tok/s, batched HF about 200 tok/s), the fast one the `costs.json` guesses (3,000 and 600).
 
-**Owner decision needed:** putting Full into G1 means building S6-S8 before G1, replacing the plan's order, and its current runtime is too slow (PREFLIGHT B2). Options: (a) G1 = Lite, cap, effort, Baked; Full joins at G2; (b) build a batched steered generator first and re-estimate; (c) raise the budget.
+| part | fast | slow |
+|---|---|---|
+| S1-S4 (data, baselines, traces, Lite) | about 128 h | about 375 h |
+| S6-S8 (build and tune Full) | about 75 h | about 200 h |
+| Full hard-set test, batched (11.8 M tokens) | about 8 h | about 25 h |
+| Baked, B1 and B2 (search, test, timing) | about 18 h | about 31 h |
+| **G1 total** | **about 230 h, about $230** | **about 630 h, about $630** |
+| with 25% contingency | about $290 | about $790 |
+
+The fast case fits $500; the slow case does not. S1 must measure both speeds first (PREFLIGHT B1, B3); then the owner sees a measured estimate. An A100 would be up to about 1.7 times slower than an H100. No session may cost more than $80 (about 80 h at $1/h).
+
+Per method, test only: Baked B1 or B2 about 2-4 h each plus under 1 h of timing; Full about 8-25 h.

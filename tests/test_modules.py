@@ -183,3 +183,20 @@ def test_runtime_unaffected_by_stale_wrapper_state():
         rt = ThinkTrimRuntime(m, IDS, _rt_inputs(m), th, lp=2, ls=3, boundary_ids=[7, 8])
         outs.append(rt.generate(prompt, 10)["ids"])
     assert outs[0] == outs[1]
+
+
+@pytest.mark.parametrize("kind", ["lm", "cg"])
+@pytest.mark.parametrize("never_exit", [True, False])
+def test_batched_runtime_equals_single_prompt_runtime(kind, never_exit):
+    """Full tier batched: per-row strength, thought count and early exit match the one-prompt reference (greedy)."""
+    m = tiny_model(kind=kind)
+    th = {"la": 1, "lb": 3, "gamma_min": 0.5, "gamma_max": 2.0, "tau": 0.5, "k_min": 2}
+    rt = ThinkTrimRuntime(m, IDS, _rt_inputs(m, never_exit=never_exit), th, lp=2, ls=3, boundary_ids=list(range(20, 300)))
+    prompts = [[30, 31, 10, 32], [40, 41, 42, 43, 44, 10, 45], [50, 10, 51]]
+    solo = [rt.generate(p, 16) for p in prompts]
+    batch = rt.generate_batch(prompts, 16)
+    for s, b in zip(solo, batch):
+        assert b["ids"] == s["ids"] and b["early_exit"] == s["early_exit"] and b["thoughts"] == s["thoughts"]
+        assert b["gamma"] == pytest.approx(s["gamma"], abs=1e-5)
+    assert len({round(b["gamma"], 4) for b in batch}) > 1                     # rows really get different strengths
+    assert all(b["early_exit"] != never_exit for b in batch)
