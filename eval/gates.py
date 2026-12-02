@@ -53,3 +53,34 @@ def g2_markdown(res: dict, early_exit_harm: dict, truncation: dict) -> str:
     lines += ["", f"Early-exit harm: {early_exit_harm['of_correct'] * 100:.2f}% of questions right without early exit turned wrong "
               f"({early_exit_harm['broken']} questions); {early_exit_harm['fixed']} questions turned from wrong to right. Target <= 1%.", ""]
     return "\n".join(lines)
+
+
+G1_METHODS = ["full-thinking", "token-cap", "reasoning_effort", "constant-vector", "full", "baked-B1", "baked-B2"]
+
+
+def timed_generate(backend, prompts, sampling: dict, steerer=None):
+    """Wall-clock seconds PER ANSWER: one prompt at a time, so no batching hides per-answer latency. Use the same engine,
+    hardware and prompt subset for every method. Returns [(Gen, seconds)]."""
+    import time
+    out = []
+    for i, p in enumerate(prompts):
+        sp = {**sampling, "seed": sampling["seed"] + i} if sampling.get("seed") is not None else sampling
+        t = time.perf_counter()
+        g = backend.generate([p], sp, steerer=steerer)[0]
+        out.append((g, time.perf_counter() - t))
+    return out
+
+
+def comparison_table(rows: list[dict]) -> str:
+    """rows: {method, qid, correct, think_tokens, finish, latency_s (only on the timed subset)}. One line per method."""
+    from eval import stats
+    order = {m: i for i, m in enumerate(G1_METHODS)}
+    lines = ["| method | accuracy % (95% CI) | mean thinking tokens | truncated % | wall-clock s per answer (timed answers) |", "|---|---|---|---|---|"]
+    for m in sorted({r["method"] for r in rows}, key=lambda x: (order.get(x, 99), x)):
+        rs = [r for r in rows if r["method"] == m]
+        acc, lo, hi = stats.ci(stats.per_question(rs)[1])
+        lat = [r["latency_s"] for r in rs if r.get("latency_s") is not None]
+        wall = f"{np.mean(lat):.1f} ({len(lat)})" if lat else "not measured"
+        lines.append(f"| {m} | {acc:.1f} ({lo:.1f}-{hi:.1f}) | {np.mean([r['think_tokens'] for r in rs]):.0f} | "
+                     f"{100 * stats.truncation_rate(r['finish'] for r in rs):.1f} | {wall} |")
+    return "\n".join(lines)

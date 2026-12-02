@@ -1,0 +1,18 @@
+# STATUS (2 Dec 2026)
+
+**Nothing has run on Qwen3.8-27B.** "Tested on CPU" means tiny random-weight models or synthetic data: the code works, not the method.
+
+| component | tested on CPU | checked from docs / public files | needs GPU |
+|---|---|---|---|
+| Steering hook, capture, directions | yes, both layer types and both wrappers | real architecture built on the meta device | effect on the real model |
+| llama.cpp control vector (Lite) | yes, against llama.cpp b12843 | llama.cpp source | real-model parity, quantised parity |
+| Baselines, checkers, statistics, gates | yes (fake backend) | dataset schemas, model card sampling | all results |
+| Probes, early exit, runtime, server | yes | - | all results; runtime too slow for tuning (PREFLIGHT B2) |
+| **Baked B1** (weight ablation) | yes: equals runtime ablation, alpha 0 identity, only intended tensors, diff round trip, reload and generate | matrix names on the real checkpoint index | any effect; edit of the real shards |
+| **Baked B2** (Steer2Edit) | formulae on small matrices; end to end on both layer types | paper v1/v4 (in part) and the authors' efficiency code | any effect; the DeltaNet adaptation |
+| Baked diff file, manifest, licence notice | yes | Apache 2.0 text in the model repo | - |
+| Baked GGUF + Q4_K_M | yes, tiny model, llama.cpp loads and generates (f32 source, no MTP head) | - | real 55 GB conversion, MTP head, quantised quality |
+| Baked search script, G1 run for B1/B2 | not written | - | yes |
+| vLLM backend, GPU package pins | no | PyPI metadata, release notes | install and run |
+| Code sandbox (Linux, Docker) | command construction only | - | instance or a Docker machine |
+| Small-model demo (Qwen3-0.6B) | stopped by the owner: 47 of 168 training traces | - | no GPU; resume on request |

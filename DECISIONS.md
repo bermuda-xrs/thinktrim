@@ -103,6 +103,14 @@ The agent picked **2025-01-31** (the owner gave no date), the latest cutoff that
 - **Pre-flight findings** (`docs/PREFLIGHT.md`), fixed: identical samples from a shared vLLM seed, a batch size that would run out of memory, full-length logits in capture passes, special tokens in decoded answers. **Open, need the owner**: (B1) the 3,000 tokens/s cost assumption is probably 2 to 3 times too high; (B2) the batch-1 runtime is far too slow for S9 and S10 on the real model, so a batched steered generator (or vLLM steering, D13c) is needed first; (F4) a rented instance may not allow the code sandbox, so code checks might have to run elsewhere.
 - **D6 (Full-tier llama.cpp route) is not decided.** gcc, g++ and cmake are installed on this machine, so a build is possible. Waiting for the owner before any work on it.
 
+## D22 Baked, a weight-edited variant (owner, 2 Dec 2026)
+
+- A third variant writes the steering effect into the weights so the file runs in stock engines. **For now a G1 baseline only; whether it ships as a product tier is decided after G1.** The Lite and Full tiers still leave the weights unchanged.
+- B1 directional ablation and B2 Steer2Edit component edits (`export/baked.py`); both use the Full tier's direction file; no bias parameters, no architecture change. CPU only, no GPU spend. Details and deviations: `reports/baked_report.md`; G1 additions and cost: `G1_PLAN.md`.
+- Base revision recorded in manifests: Qwen/Qwen3.8-27B at 37561816e66b5b9153b1b64c10968c18c1e6f4a0.
+
+**Redistributing a modified Qwen3.8-27B (Apache License 2.0, section 4; my reading, not legal advice):** give recipients a copy of the licence; mark modified files with prominent notices that they were changed; keep the original copyright, patent, trademark and attribution notices; include the contents of a NOTICE file if the original has one (the repository has none); the licence grants no trademark rights (section 6). Every Baked output gets `LICENSE`, `NOTICE_OF_CHANGES.md` and a manifest. **Nothing is published** (D7 still deferred, R4).
+
 ## Status
 
 - 29 Nov 2026: S0 done. Code-first work: see reports/code_first_report.md; the owner's answers to its questions are D16. S1 on the instance not started. Pushed to the public repo bermuda-xrs/thinktrim.
