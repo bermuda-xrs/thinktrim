@@ -136,6 +136,12 @@ Revision b968826d9c46dd6066d109eabc6255188de91218, Apache 2.0, unquantised, one 
 - Agent's design choices, open to the owner: stop if the held-out probe AUROC is below 0.6 or its 95% lower bound is <= 0.5; probe layer and C by cross-validation on 70% of questions, AUROC reported on the other 30%; starting strengths 0.05/0.1/0.2 of the typical hidden-state size (also now Baked Lite's optional runtime strengths) and tau 0.7/0.9; forced-stop answers greedy with 256 tokens (plan S8.2; the Qwen3 card advises against greedy for thinking mode, but these answers come after thinking is closed); batch size planned for 8,192 tokens with halving on out-of-memory; for Qwen3-8B every thinking prompt gets `<think>` and a newline appended, because its template does not open the block.
 - First GPU step is `smoke`, which stops; `run` refuses without `--approved`. No money is authorised.
 
+## D27 Lite methods on Qwen3-0.6B on the laptop CPU (owner, 3 Dec 2026) — this run only
+
+- Baked Lite and Full Lite run on `Qwen/Qwen3-0.6B` (local copy), replacing D25's target for this run only. Baked Lite and its baselines run in llama.cpp (f16 GGUF); Full Lite and its baselines run in Hugging Face with hooks. No cross-engine comparison. A 0.6B model and a small sample: an indication only. No GPU, no spending, no push without approval.
+- First step is a smoke test (`scripts/lite_cpu.py smoke`); the run waits for the owner's approval of question counts, samples and thinking cap.
+- The 47 saved demo traces are NOT reused: their 12 questions overlap the Lite direction set in 1 question, and the token limit and prompt differ.
+
 ## Status
 
 - 29 Nov 2026: S0 done. Code-first work: see reports/code_first_report.md; the owner's answers to its questions are D16. S1 on the instance not started. Pushed to the public repo bermuda-xrs/thinktrim.
