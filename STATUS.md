@@ -12,6 +12,7 @@
 | **Baked B2** (Steer2Edit) | formulae on small matrices; end to end on both layer types | paper v1/v4 (in part) and the authors' efficiency code | any effect; the DeltaNet adaptation |
 | Baked diff file, manifest, licence notice | yes | Apache 2.0 text in the model repo | - |
 | Baked GGUF + Q4_K_M | yes, tiny model, llama.cpp loads and generates (f32 source, no MTP head) | - | real 55 GB conversion, MTP head, quantised quality |
+| **Baked Lite** (Qwen3.5-9B) | end to end on a tiny model, resume, alpha 0 identity, test questions unread during selection, smoke step with CUDA faked | 9B config, tokenizer, card; 120 questions fetched and fixed by seed | smoke test, then everything |
 | Baked search script, G1 run for B1/B2 | not written | - | yes |
 | vLLM backend, GPU package pins | no | PyPI metadata, release notes | install and run |
 | Code sandbox (Linux, Docker) | command construction only | - | instance or a Docker machine |

@@ -117,6 +117,14 @@ The agent picked **2025-01-31** (the owner gave no date), the latest cutoff that
 - Done on CPU: batched Full-tier generation (`ThinkTrimRuntime.generate_batch`), equal to the one-prompt runtime in greedy tests; `tt.stages.eval_runtime` uses it.
 - The owner reports cloud GPUs under $1/h (card not named). `configs/costs.json` uses $1.00 as an assumption. **The $500 budget through G1 and the $80 session cap are unchanged**; estimates are in G1_PLAN.md.
 
+## D24 Baked Lite (owner, 2 Dec 2026)
+
+- A fast, low-data version of Baked beside Lite, Full and Baked: B1 only (reusing `export/baked.py` and `steer/gated.py`), about 50 direction / 20 selection / 50 test questions, `python -m tune.baked_lite`. **An indication only: it passes no gate.**
+- Base model: a config setting (`configs/baked_lite.json`), first target Qwen/Qwen3.5-9B at revision c202236235762e1c871ad0ccb60c8ee5ba337b9a, unquantised, one 24 GB RTX 4090. D1 (Qwen3.8-27B) is unchanged for everything else.
+- Thinking cap 16,384 (starting value); truncated answers count as wrong. Runtime steering and B2 are optional and off by default.
+- Agent's design choices, open to the owner: maths only; model card's "thinking mode, general tasks" sampling including presence penalty 1.5; selection rule (at most 1 fewer correct and at most 1 more truncated or looping answer on the 20 selection questions, then fewest thinking tokens); the direction is computed from all direction traces, correct or not.
+- First GPU step is `smoke`, which stops; `run` refuses without `--approved`. No money is authorised for it yet.
+
 ## Status
 
 - 29 Nov 2026: S0 done. Code-first work: see reports/code_first_report.md; the owner's answers to its questions are D16. S1 on the instance not started. Pushed to the public repo bermuda-xrs/thinktrim.

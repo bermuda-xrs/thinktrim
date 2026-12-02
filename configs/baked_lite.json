@@ -1,0 +1,30 @@
+{
+  "_note": "Baked Lite (DECISIONS D24): indication only, passes no gate. Applies to Baked Lite only; D1 (Qwen3.8-27B) is unchanged elsewhere.",
+  "base_model": "Qwen/Qwen3.5-9B",
+  "revision": "c202236235762e1c871ad0ccb60c8ee5ba337b9a",
+  "upstream_dir": "configs/upstream_9b",
+  "gpu": "1 x RTX 4090 (24 GB), unquantised bf16",
+  "seed": 0,
+  "questions": {"direction": 50, "selection": 20, "test": 50, "domain": "math",
+                "train": "EleutherAI/hendrycks_math (train)", "benchmark": "HuggingFaceH4/MATH-500",
+                "status": "DESIGN_CHOICE of the build agent: maths only (code needs the sandbox, which may not exist on a rented card). OWNER may change."},
+  "traces_per_direction_question": 4,
+  "thinking_cap": {"value": 16384, "status": "OWNER starting value; truncated answers count as wrong"},
+  "answer_cap": {"value": 2048, "status": "starting value"},
+  "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0, "presence_penalty": 1.5, "repetition_penalty": 1.0,
+               "status": "VERIFIED_FROM_MODEL_CARD: 'Thinking mode for general tasks' (no generation_config.json in the repo)"},
+  "layer_depth_frac": {"lo": 0.4, "hi": 0.8, "status": "OWNER: about 40-80% depth"},
+  "alphas": {"value": [0.25, 0.5, 0.75, 1.0], "status": "OWNER starting values"},
+  "runtime_gammas": {"value": [0.5, 1.0, 2.0], "status": "TODO_MEASURE starting values (only with --runtime-steering)"},
+  "b2_grid": {"value": [{"rho_attn": 0.3, "rho_mlp": 0.3, "alpha": 0.5}, {"rho_attn": 0.7, "rho_mlp": 0.7, "alpha": 0.5}], "status": "TODO_MEASURE starting values (only with --b2)"},
+  "selection_rule": {"max_questions_lost": 1, "max_extra_broken": 1,
+                     "status": "DESIGN_CHOICE of the build agent for 'no obvious accuracy loss or broken output': at most 1 fewer correct answer than the unedited model on the selection questions, at most 1 more truncated or looping answer, and fewer thinking tokens."},
+  "latency_questions": 10,
+  "estimate": {
+    "rate_usd_per_h": {"value": 0.5, "status": "TODO_OWNER: actual RTX 4090 $/h"},
+    "batched_tok_per_s": {"value": 60, "status": "TODO_MEASURE (smoke test): HF generate, batch of about 3"},
+    "single_tok_per_s": {"value": 30, "status": "TODO_MEASURE (smoke test)"},
+    "mean_think_tokens": {"value": 5000, "status": "TODO_MEASURE"},
+    "load_and_overhead_h": {"value": 0.7, "status": "TODO_MEASURE: download, loading, capture passes"}
+  }
+}

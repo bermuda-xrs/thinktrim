@@ -34,6 +34,15 @@ def _write(rows, path: Path):
         f.writelines(json.dumps(r) + "\n" for r in rows)
 
 
+def fetch_rows(dataset: str, config: str, split: str, offset: int = 0, length: int = 100) -> list[dict]:
+    """Rows from the public Hugging Face datasets server (no account, no download of whole files)."""
+    import urllib.parse
+    import urllib.request
+    q = urllib.parse.urlencode({"dataset": dataset, "config": config, "split": split, "offset": offset, "length": length})
+    d = json.load(urllib.request.urlopen(f"https://datasets-server.huggingface.co/rows?{q}", timeout=60))
+    return [r["row"] for r in d["rows"]]
+
+
 def math500():
     from datasets import load_dataset
     return [{"id": f"math500-{i}", "domain": "math", "question": r["problem"], "gold": r["answer"],

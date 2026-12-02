@@ -29,6 +29,7 @@ from eval import checkers, stats  # noqa: E402
 from eval import prompts as P  # noqa: E402
 from export.cvec_gguf import llama_args, write_cvec  # noqa: E402
 from prep import segment, splits  # noqa: E402
+from prep.datasets import fetch_rows  # noqa: E402
 from tt.common import ROOT  # noqa: E402
 
 TOOLS, DATA = ROOT / ".tools", ROOT / "data/demo"
@@ -66,12 +67,6 @@ def sp(max_tokens=MAX_TOKENS, seed=0):
 
 
 # ---------------- data ----------------
-def fetch_rows(dataset: str, config: str, split: str, offset: int = 0, length: int = 100) -> list[dict]:
-    q = urllib.parse.urlencode({"dataset": dataset, "config": config, "split": split, "offset": offset, "length": length})
-    d = json.load(urllib.request.urlopen(f"https://datasets-server.huggingface.co/rows?{q}", timeout=60))
-    return [r["row"] for r in d["rows"]]
-
-
 def level_of(x) -> int:
     return int(str(x)[-1])
 

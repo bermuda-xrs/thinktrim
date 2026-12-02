@@ -27,6 +27,8 @@ results/**/*.jsonl
 results/**/*.pt
 configs/upstream/tokenizer.json
 configs/upstream/README.md
+configs/upstream_9b/tokenizer.json
+configs/upstream_9b/README.md
 .pytest_cache/
 .tools/
 work/

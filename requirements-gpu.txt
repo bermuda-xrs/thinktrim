@@ -23,6 +23,7 @@ flash-linear-attention==0.6.0
 # install with `pip install --no-build-isolation causal-conv1d==1.7.0` AFTER torch is present. https://pypi.org/pypi/causal-conv1d/1.7.0/json
 causal-conv1d==1.7.0
 # Pure Python / no GPU pins needed:
+accelerate        # needed for device_map when loading the Hugging Face model
 optuna
 scikit-learn
 numpy
