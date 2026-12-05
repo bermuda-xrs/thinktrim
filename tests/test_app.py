@@ -47,6 +47,13 @@ def test_progress_counts(tmp_path):
     assert got["Testing the weight edit"] == (2, 90) and got["Timing"] == (0, 24)
 
 
+def test_packaged_app_never_guesses_a_folder_to_execute_from(tmp_path):
+    assert A.developer_folder(["ThinkTrim.exe"], {}, True, tmp_path) is None
+    assert A.developer_folder(["ThinkTrim.exe", "--home", "D:/dev"], {}, True, tmp_path) == A.Path("D:/dev")
+    assert A.developer_folder(["ThinkTrim.exe"], {"THINKTRIM_HOME": "E:/x"}, True, tmp_path) == A.Path("E:/x")
+    assert A.developer_folder(["app.py"], {}, False, tmp_path) == tmp_path
+
+
 def test_window_builds():
     try:
         root = tk.Tk()

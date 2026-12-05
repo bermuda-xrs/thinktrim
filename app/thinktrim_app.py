@@ -23,7 +23,19 @@ from pathlib import Path
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = Path(sys.executable).parent if FROZEN else Path(__file__).resolve().parents[1]
-REPO = Path(os.environ.get("THINKTRIM_HOME") or (r"C:\thinktrim" if FROZEN else BASE))
+
+
+def developer_folder(argv, env, frozen: bool, base: Path):
+    """Where the experiment's scripts and Python live. The app EXECUTES files from there, so the packaged program never guesses a
+    path (anyone could create a folder at a guessable place): it is used only if named by `--home DIR` or THINKTRIM_HOME."""
+    if "--home" in argv[1:-1]:
+        return Path(argv[argv.index("--home") + 1])
+    if env.get("THINKTRIM_HOME"):
+        return Path(env["THINKTRIM_HOME"])
+    return None if frozen else base
+
+
+REPO = developer_folder(sys.argv, os.environ, FROZEN, BASE)
 LLAMA = BASE / ("llama" if FROZEN else ".tools/llama-bin") / "llama-server.exe"
 MODEL = BASE / ("model" if FROZEN else ".tools/demo-work") / "qwen3-0.6b-q8_0.gguf"
 LOGS = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ThinkTrim"
@@ -139,7 +151,7 @@ class Engine:
 
 # ---------------- experiment (developer files) ----------------
 def experiment_available() -> bool:
-    return (REPO / ".venv/Scripts/python.exe").exists() and (REPO / "scripts/lite_cpu.py").exists()
+    return REPO is not None and (REPO / ".venv/Scripts/python.exe").exists() and (REPO / "scripts/lite_cpu.py").exists()
 
 
 def experiment_progress(data: Path) -> list[tuple[str, int, int]]:
