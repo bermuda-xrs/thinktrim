@@ -125,6 +125,17 @@ def read_edition(folder) -> dict:
     return json.loads((Path(folder) / "edition.json").read_text(encoding="utf-8"))
 
 
+def inside(folder, name: str) -> str:
+    """A file named by edition.json (an edition may come from someone else): it must stay inside the edition folder."""
+    p = Path(name)
+    if not (p.drive or p.root or ".." in p.parts):
+        root = Path(folder).resolve()
+        full = (root / p).resolve()
+        if full.is_relative_to(root) and full.is_file():
+            return str(full)
+    raise RuntimeError(f"This edition names a file that is missing or outside its folder: {name}")
+
+
 def kill_tree(pid: int) -> None:
     if os.name == "nt":
         subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW)
@@ -264,13 +275,19 @@ class Local:
             gguf = e["plain_gguf"] if plain else spec["gguf"]
             if not gguf:
                 raise RuntimeError("This edition has no unchanged model file to compare with.")
-            cmd = [str(exe), "-m", gguf, "-c", "16384", "-np", "1", "-ngl", "99", "--jinja", "--reasoning-format", "deepseek",
+            # llama.cpp also loads DLLs from its working folder, so it never runs inside the edition folder: only in an
+            # emptied per-user folder, which holds a copy of the control vector (its argument cannot contain "C:").
+            run = LOGS / "run"
+            shutil.rmtree(run, ignore_errors=True)
+            run.mkdir(parents=True, exist_ok=True)
+            cmd = [str(exe), "-m", inside(folder, gguf), "-c", "16384", "-np", "1", "-ngl", "99", "--jinja", "--reasoning-format", "deepseek",
                    "--host", "127.0.0.1", "--port", str(port)]
-            if "cvec" in spec and not plain:        # relative names: llama.cpp splits this argument at the first colon
-                cmd += ["--control-vector-scaled", f"{spec['cvec']}:{spec['scale']}",
-                        "--control-vector-layer-range", str(spec["la"] - 1), str(spec["lb"] - 1)]
+            if "cvec" in spec and not plain:
+                shutil.copyfile(inside(folder, spec["cvec"]), run / "cvec.gguf")
+                cmd += ["--control-vector-scaled", f"cvec.gguf:{float(spec['scale'])}",
+                        "--control-vector-layer-range", str(int(spec["la"]) - 1), str(int(spec["lb"]) - 1)]
             with open(log, "w", encoding="utf-8") as f:
-                p = subprocess.Popen(cmd, cwd=folder, stdout=f, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
+                p = subprocess.Popen(cmd, cwd=run, stdout=f, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
             wait_ready(p, f"http://127.0.0.1:{port}/health", 600, log)
             return Server(f"http://127.0.0.1:{port}", None, [p], False)
         if plain and "model" in spec:
