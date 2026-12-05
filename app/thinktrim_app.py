@@ -1,8 +1,8 @@
 """ThinkTrim desktop app: black and white, for non-coders. Standard library only, so it packages into a small program.
 
-"Ask": a small AI model on this computer (Qwen3-0.6B, run by llama.cpp) answers a question with full, limited or no thinking,
-and the three can be compared. "Experiment" (only where the developer files exist): start, pause and read the ThinkTrim test run.
-Nothing is sent anywhere. ThinkTrim's own trimming method is not finished or proven, and the app says so.
+"Ask": the built-in model (Qwen3-0.6B, run by llama.cpp) with full, limited or no thinking, or a prepared edition.
+"Computer" / "Prepare" / "Endless": set up the engine here or on a cloud GPU, prepare editions, keep adjusting them
+(edition_pages.py, engines.py). "Experiment" (developer only): the Lite test run.
 
   python app/thinktrim_app.py                 run
   python app/thinktrim_app.py --selftest F    ask one question in all three modes, write the result to file F, exit
@@ -20,6 +20,12 @@ import time
 import tkinter as tk
 import urllib.request
 from pathlib import Path
+
+if not getattr(sys, "frozen", False):
+    sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
+
+from edition_pages import EditionPages  # noqa: E402
+from widgets import BG, BIG, FG, FONT, MUTED, SMALL, button, label, menu, put, radio, textbox  # noqa: E402
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = Path(sys.executable).parent if FROZEN else Path(__file__).resolve().parents[1]
@@ -44,6 +50,7 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 CONTEXT, THINK_FULL, ANSWER = 8192, 4096, 1024
 LIMITS = {"Short (256)": 256, "Medium (768)": 768, "Long (1536)": 1536}
 MODES = {"full": "Full thinking", "limited": "Limited thinking", "off": "No thinking"}
+LABELS = {**MODES, "edition": "Edition", "plain": "Unchanged model"}
 EXAMPLES = ["What is 17 x 23?", "A train goes 120 km in 1.5 hours. What is its speed?", "If 3x + 7 = 31, what is x?"]
 # experiment progress: file -> expected number of saved answers (the approved reduced run)
 TARGETS = [("Collecting example answers", "llama/direction_traces.jsonl", 72), ("Choosing the weight edit", "llama/selection.jsonl", 48),
@@ -168,42 +175,7 @@ def kill_tree(pid: int) -> None:
 
 
 # ---------------- window ----------------
-BG, FG, MUTED = "white", "black", "#555555"
-FONT, SMALL, BIG = ("Segoe UI", 11), ("Segoe UI", 9), ("Segoe UI", 20, "bold")
-
-
-def button(parent, text, command, primary=False):
-    return tk.Button(parent, text=text, command=command, font=FONT, relief="solid", bd=1, padx=14, pady=4, cursor="hand2",
-                     bg=FG if primary else BG, fg=BG if primary else FG, activebackground="#333333" if primary else "#eeeeee",
-                     activeforeground=BG if primary else FG, disabledforeground="#999999", highlightthickness=0)
-
-
-def label(parent, text, font=FONT, fg=FG, **kw):
-    return tk.Label(parent, text=text, font=font, bg=BG, fg=fg, anchor="w", justify="left", **kw)
-
-
-def textbox(parent, height, fg=FG, readonly=True):
-    frame = tk.Frame(parent, bg=FG, padx=1, pady=1)
-    bar = tk.Scrollbar(frame, orient="vertical")
-    t = tk.Text(frame, height=height, wrap="word", font=FONT, bg=BG, fg=fg, relief="flat", padx=8, pady=6, yscrollcommand=bar.set, insertbackground=FG,
-                selectbackground=FG, selectforeground=BG)
-    bar.config(command=t.yview)
-    bar.pack(side="right", fill="y")
-    t.pack(side="left", fill="both", expand=True)
-    if readonly:
-        t.config(state="disabled")
-    return frame, t
-
-
-def put(t: tk.Text, content: str):
-    t.config(state="normal")
-    t.delete("1.0", "end")
-    t.insert("1.0", content)
-    t.see("end")
-    t.config(state="disabled")
-
-
-class App:
+class App(EditionPages):
     def __init__(self, root: tk.Tk):
         self.root, self.engine, self.events = root, Engine(), queue.Queue()
         self.busy, self.run_proc, self.history = False, None, []
@@ -223,7 +195,11 @@ class App:
         self.body = tk.Frame(root, bg=BG)
         self.body.pack(fill="both", expand=True, padx=24, pady=12)
         self.pages, self.tab_buttons = {}, {}
+        self.init_editions()
         self.add_page("Ask", self.build_ask)
+        self.add_page("Computer", self.build_computer)
+        self.add_page("Prepare", self.build_prepare)
+        self.add_page("Endless", self.build_endless)
         if experiment_available():
             self.add_page("Experiment", self.build_experiment)
         self.add_page("About", self.build_about)
@@ -246,7 +222,7 @@ class App:
 
     # ---- ask ----
     def build_ask(self, page):
-        label(page, "Type a question. A small AI on this computer answers it. Nothing is sent to the internet.").pack(fill="x")
+        label(page, "Type a question and press Ask.").pack(fill="x")
         qf, self.question = textbox(page, 3, readonly=False)
         qf.pack(fill="x", pady=(6, 4))
         self.question.insert("1.0", EXAMPLES[0])
@@ -255,21 +231,28 @@ class App:
         label(ex, "Examples:", SMALL, MUTED).pack(side="left")
         for i, e in enumerate(EXAMPLES, 1):
             button(ex, f"Example {i}", lambda e=e: (self.question.delete("1.0", "end"), self.question.insert("1.0", e))).pack(side="left", padx=(6, 0))
-        row = tk.Frame(page, bg=BG)
-        row.pack(fill="x", pady=(10, 0))
+        pick = tk.Frame(page, bg=BG)
+        pick.pack(fill="x", pady=(10, 0))
+        label(pick, "Answer with:").pack(side="left")
+        self.source = tk.StringVar(value="builtin")
+        radio(pick, "Built-in Qwen3-0.6B", self.source, "builtin", self.source_changed).pack(side="left", padx=(10, 0))
+        radio(pick, "A prepared edition", self.source, "edition", self.source_changed).pack(side="left", padx=(10, 0))
+        options = tk.Frame(page, bg=BG)
+        options.pack(fill="x")
+        self.builtin_options, self.edition_options = tk.Frame(options, bg=BG), tk.Frame(options, bg=BG)
+        row = tk.Frame(self.builtin_options, bg=BG)
+        row.pack(fill="x", pady=(8, 0))
         label(row, "How much may it think?").pack(side="left")
         self.mode = tk.StringVar(value="full")
         for key, text in MODES.items():
             tk.Radiobutton(row, text=text, value=key, variable=self.mode, font=FONT, bg=BG, fg=FG, activebackground=BG, selectcolor=BG, highlightthickness=0).pack(side="left", padx=(10, 0))
         self.limit = tk.StringVar(value="Medium (768)")
-        menu = tk.OptionMenu(row, self.limit, *LIMITS)
-        menu.config(font=SMALL, bg=BG, fg=FG, relief="solid", bd=1, highlightthickness=0, activebackground="#eeeeee")
-        menu.pack(side="left", padx=(8, 0))
+        menu(row, self.limit, LIMITS).pack(side="left", padx=(8, 0))
         go = tk.Frame(page, bg=BG)
         go.pack(fill="x", pady=(10, 0))
-        self.ask_b = button(go, "Ask", lambda: self.start([self.mode.get()]), primary=True)
+        self.ask_b = button(go, "Ask", lambda: self.start([self.mode.get()] if self.source.get() == "builtin" else ["edition"]), primary=True)
         self.ask_b.pack(side="left")
-        self.compare_b = button(go, "Compare all three", lambda: self.start(list(MODES)))
+        self.compare_b = button(go, "Compare all three", lambda: self.start(list(MODES) if self.source.get() == "builtin" else ["edition", "plain"]))
         self.compare_b.pack(side="left", padx=(8, 0))
         self.stop_b = button(go, "Stop", lambda: self.engine.stop_flag.set())
         self.stop_b.pack(side="left", padx=(8, 0))
@@ -277,7 +260,7 @@ class App:
         self.status = label(go, "Ready.", SMALL, MUTED)
         self.status.pack(side="left", padx=(12, 0))
         # the bottom parts are packed first, so a small window shrinks the two text areas instead of cutting these off
-        label(page, "This is a very small model and it makes mistakes. ThinkTrim's own trimming method is not finished or proven.", SMALL, MUTED).pack(side="bottom", fill="x", pady=(6, 0))
+        label(page, "The built-in model is very small and can make mistakes.", SMALL, MUTED).pack(side="bottom", fill="x", pady=(6, 0))
         cf, self.table = textbox(page, 4)
         self.table.config(font=("Consolas", 10), wrap="none")
         cf.pack(side="bottom", fill="x")
@@ -289,6 +272,21 @@ class App:
         label(page, "Answer", ("Segoe UI", 10, "bold")).pack(fill="x", pady=(8, 2))
         af, self.answer = textbox(page, 2)
         af.pack(fill="both", expand=True)
+        self.build_edition_rows(self.edition_options)
+        self.source_changed()
+
+    def source_changed(self):
+        builtin = self.source.get() == "builtin"
+        (self.edition_options if builtin else self.builtin_options).pack_forget()
+        (self.builtin_options if builtin else self.edition_options).pack(fill="x")
+        self.compare_b.config(text="Compare all three" if builtin else "Compare with unchanged model")
+        if builtin:
+            self.close_server()
+        else:
+            self.engine.close()
+
+    def bundled_llama(self) -> Path:
+        return LLAMA
 
     def start(self, modes):
         q = self.question.get("1.0", "end").strip()
@@ -297,14 +295,25 @@ class App:
         if self.run_proc and self.run_proc.poll() is None:
             self.status.config(text="The experiment is running. Pause it first (Experiment tab).")
             return
+        if any(j and getattr(j, "proc", None) and j.running() for j in (self.job, self.endless_job)):
+            self.status.config(text="Preparing or Endless is running. Pause it first.")
+            return
+        edition = None
+        if self.source.get() == "edition":
+            if not self.settings["edition"]:
+                self.status.config(text="Choose an edition first (Open folder, or prepare one).")
+                return
+            edition = (self.settings["edition"], self.preset.get())
         self.busy = True
         self.ask_b.config(state="disabled")
         self.compare_b.config(state="disabled")
         self.stop_b.config(state="normal")
-        threading.Thread(target=self.work, args=(q, modes, LIMITS[self.limit.get()]), daemon=True).start()
+        threading.Thread(target=self.work, args=(q, modes, LIMITS[self.limit.get()], edition), daemon=True).start()
 
-    def work(self, q, modes, limit):
+    def work(self, q, modes, limit, edition=None):
         try:
+            if edition:
+                return self.ask_edition(q, modes, *edition)
             self.events.put(("status", "Starting the AI (first time takes a moment)..."))
             self.engine.start()
             for m in modes:
@@ -328,11 +337,12 @@ class App:
         note = " (stopped)" if r["stopped"] else " (ran out of room)" if r["cut"] else ""
         put(self.thinking, r["thinking"] or "(no thinking)")
         put(self.answer, r["answer"] or "(no answer" + note + ")")
-        self.status.config(text=f"{MODES[mode]}: {r['seconds']:.1f} s, {r['think_tokens']} thinking tokens{note}")
+        self.status.config(text=f"{LABELS[mode]}: {r['seconds']:.1f} s, {r['think_tokens']} thinking tokens{note}")
         short = " ".join(r["answer"].replace("$", "").split())[-34:] or "-"
-        self.history.insert(0, f"{MODES[mode]:17s}{r['seconds']:6.1f} s {r['think_tokens']:5d}   ...{short}{note}")
+        self.history.insert(0, f"{LABELS[mode]:17s}{r['seconds']:6.1f} s {r['think_tokens']:5d}   ...{short}{note}")
         put(self.table, "mode               time  tokens  end of the answer (newest first)\n" + "\n".join(self.history))
         self.table.see("1.0")
+        self.answered(q, mode, r)
 
     # ---- experiment ----
     def build_experiment(self, page):
@@ -404,17 +414,21 @@ class App:
     # ---- about ----
     def build_about(self, page):
         text = ("What is this?\n"
-                "Some AI models write a long 'thinking' section before answering. ThinkTrim is a research project that tries to make that "
-                "thinking shorter without making the answers worse.\n\n"
-                "What can this app do today?\n"
-                "It runs a very small model (Qwen3-0.6B) on your computer and lets you compare answers with full, limited and no thinking. "
-                "A limit and switching thinking off are simple methods that ThinkTrim wants to beat.\n\n"
-                "What can it not do yet?\n"
-                "ThinkTrim's own method is built and tested for correct operation, but it has not been shown to work on a real model.\n\n"
+                "Some AI models write a long 'thinking' section before answering. ThinkTrim changes how a model thinks, with the aim of "
+                "making that section shorter.\n\n"
+                "Editions\n"
+                "Lite: one constant nudge.\n"
+                "Baked Lite and Baked: the nudge written into a copy of the model's weights.\n"
+                "Full Lite: nudges at paragraph breaks and stops thinking when the answer looks settled.\n"
+                "Full: like Full Lite, and sets the strength for each question.\n"
+                "Each prepared edition has Safe, Balanced and Fast presets and a report card.\n\n"
+                "How to use it\n"
+                "The built-in model works right away. For editions: set up the engine (Computer), prepare an edition (Prepare), then ask (Ask). "
+                "Endless keeps adjusting an edition from your ratings.\n\n"
                 "Privacy\n"
-                "Everything runs on this computer. The app does not send your questions anywhere.\n\n"
+                "On this computer, your questions stay here. With a cloud GPU they are sent to the machine you rented.\n\n"
                 "Licences\n"
-                "Model: Qwen3-0.6B (Apache License 2.0). Engine: llama.cpp (MIT License). Copies are in the app's folder.")
+                "ThinkTrim: MIT License. Built-in model: Qwen3-0.6B (Apache License 2.0). Engine: llama.cpp (MIT License).")
         f, t = textbox(page, 20)
         f.pack(fill="both", expand=True)
         put(t, text)
@@ -434,6 +448,8 @@ class App:
                     put(self.thinking, v[0])
                     put(self.answer, v[1])
                     self.status.config(text=v[2])
+                elif kind == "call":
+                    v()
                 elif kind == "done":
                     self.finished(*v)
                 elif kind == "idle":
@@ -451,6 +467,13 @@ class App:
             if not messagebox.askokcancel("ThinkTrim", "The experiment is running. Closing will pause it. Close?"):
                 return
             self.run_pause()
+        local = [j for j in (self.job, self.endless_job) if j and getattr(j, "proc", None) and j.running()]
+        if local:
+            if not messagebox.askokcancel("ThinkTrim", "Preparing is running. Closing will pause it. Close?"):
+                return
+            for j in local:
+                j.stop()
+        self.close_server()
         self.engine.close()
         self.root.destroy()
 

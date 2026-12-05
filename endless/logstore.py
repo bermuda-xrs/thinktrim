@@ -10,13 +10,13 @@ class LogStore:
         self.enabled = enabled
         self.db = sqlite3.connect(path)
         self.db.execute("create table if not exists log(id integer primary key, ts real, question text, answer text,"
-                        " think_tokens integer, preset text, pack_version text, correct integer, length_rating text, shadow_label text)")
+                        " think_tokens integer, preset text, pack_version text, correct integer, length_rating text, shadow_label text, thinking text)")
 
-    def add(self, question, answer, think_tokens, preset, pack_version) -> int | None:
+    def add(self, question, answer, think_tokens, preset, pack_version, thinking: str = "") -> int | None:
         if not self.enabled:
             return None
-        cur = self.db.execute("insert into log(ts,question,answer,think_tokens,preset,pack_version) values(?,?,?,?,?,?)",
-                              (time.time(), question, answer, think_tokens, preset, pack_version))
+        cur = self.db.execute("insert into log(ts,question,answer,think_tokens,preset,pack_version,thinking) values(?,?,?,?,?,?,?)",
+                              (time.time(), question, answer, think_tokens, preset, pack_version, thinking))
         self.db.commit()
         return cur.lastrowid
 
@@ -31,6 +31,10 @@ class LogStore:
 
     def unrated(self, limit: int = 10) -> list[dict]:
         return self._rows("correct is null", limit)
+
+    def rated(self, preset: str) -> list[dict]:
+        cur = self.db.execute("select question, thinking, correct, length_rating from log where correct is not null and preset=? order by id", (preset,))
+        return [dict(zip(("question", "thinking", "correct", "length"), r)) for r in cur.fetchall()]
 
     def without_shadow(self) -> list[dict]:
         return self._rows("shadow_label is null")

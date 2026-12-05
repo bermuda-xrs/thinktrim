@@ -1,9 +1,12 @@
-"""thinktrim command line (S11.4):  python -m tt.cli {tune|eval|export|serve} ...
+"""thinktrim command line (S11.4):  python -m tt.cli {prepare|serve|endless|tune|eval|export} ...
 Thin dispatcher over the stage scripts. Real runs need the GPU instance; `tune --dry-run` works anywhere."""
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
+from pathlib import Path
 
 
 def main(argv=None) -> int:
@@ -14,9 +17,14 @@ def main(argv=None) -> int:
     sub.add_parser("eval", help="baselines (S2); extra args go to eval.run_baselines")
     e = sub.add_parser("export", help="export a llama.cpp control vector (--lite)")
     e.add_argument("--lite", action="store_true", required=True)
-    s = sub.add_parser("serve", help="OpenAI-compatible server for a model + pack")
-    s.add_argument("--model", required=True)
-    s.add_argument("--pack", required=True)
+    sub.add_parser("prepare", help="prepare an edition for a model; extra args go to tune.prepare")
+    sub.add_parser("endless", help="update a prepared edition from rated answers; extra args go to tune.endless_update")
+    s = sub.add_parser("serve", help="OpenAI-compatible server for a prepared edition (or a model + pack)")
+    s.add_argument("--edition", help="folder written by `prepare`")
+    s.add_argument("--model")
+    s.add_argument("--pack")
+    s.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    s.add_argument("--api-key", help="require this key; THINKTRIM_API_KEY in the environment does the same without showing it")
     s.add_argument("--preset", default="balanced", choices=["safe", "balanced", "fast"])
     s.add_argument("--port", type=int, default=8000)
     a, rest = ap.parse_known_args(argv)
@@ -29,15 +37,36 @@ def main(argv=None) -> int:
     if a.cmd == "export":
         from steer import s4_lite
         return s4_lite.main(["export", *rest])
-    import torch
+    if a.cmd == "prepare":
+        from tune import prepare
+        return prepare.main(rest)
+    if a.cmd == "endless":
+        from tune import endless_update
+        return endless_update.main(rest)
     from transformers import AutoTokenizer
     from runtime.load import build_runtime
     from runtime.server import make_server
-    from tt.modelutil import load_real
-    tok = AutoTokenizer.from_pretrained(a.model)
-    model = load_real(a.model, device_map="auto")
-    srv = make_server(tok, build_runtime(model, tok, a.pack, a.preset), port=a.port, model_name=a.model)
-    print(f"serving {a.model} ({a.preset}) on http://127.0.0.1:{a.port}/v1/chat/completions")
+    from tt.modelutil import load_any, snapshot
+    four_bit, source, pack_dir, name, revision = False, a.model, a.pack, a.model, None
+    if a.edition:
+        d = Path(a.edition)
+        e = json.loads((d / "edition.json").read_text(encoding="utf-8"))
+        spec = e["presets"].get(a.preset)
+        if spec is None:
+            raise SystemExit(f"no {a.preset} preset in this edition")
+        four_bit, pack_dir, name = e["four_bit"], d / spec["pack"], f"{e['edition']} {e['model_id']}"
+        if "model" in spec:                                     # Baked: the edited weights
+            source = str(d / spec["model"])
+        else:
+            source, revision = e["model_id"], None if e["revision"] == "local" else e["revision"]
+    if not source or not pack_dir:
+        raise SystemExit("give --edition, or both --model and --pack")
+    folder, _ = snapshot(source, revision)
+    tok = AutoTokenizer.from_pretrained(folder)
+    rt = build_runtime(load_any(folder, a.device, four_bit), tok, pack_dir, a.preset)
+    srv = make_server(tok, rt, port=a.port, model_name=name, prefill_ids=rt.prefill_ids,
+                      api_key=a.api_key or os.environ.get("THINKTRIM_API_KEY"))
+    print(f"serving {name} ({a.preset}) on http://127.0.0.1:{a.port}/v1/chat/completions", flush=True)
     srv.serve_forever()
     return 0
 

@@ -17,4 +17,5 @@
 | Baked search script, G1 run for B1/B2 | not written | - | yes |
 | vLLM backend, GPU package pins | no | PyPI metadata, release notes | install and run |
 | Code sandbox (Linux, Docker) | command construction only | - | instance or a Docker machine |
+| Desktop app editions: `tune/prepare.py`, `tune/endless_update.py`, app pages, engine setup scripts, cloud connection (D29) | no: written and byte-compiled only; the earlier test suite was not re-run | - | everything |
 | Small-model demo (Qwen3-0.6B) | stopped by the owner: 47 of 168 training traces | - | no GPU; resume on request |

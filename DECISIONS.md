@@ -146,6 +146,14 @@ Revision b968826d9c46dd6066d109eabc6255188de91218, Apache 2.0, unquantised, one 
 
 - Settles the licence part of D7. Copyright line: `bermuda-xrs` (the agent's choice of name, owner may change). It covers the project's own code only, not Qwen files in `configs/upstream*/` or any model. Publishing, release signing (rest of D7) and pushing still need the owner's approval.
 
+## D29 Desktop app runs all editions (owner, 5 Dec 2026)
+
+- The app prepares and runs Lite, Baked Lite, Baked, Full Lite and Full, with Safe / Balanced / Fast presets, a report card and Endless, on this computer or on a cloud GPU the user rents and connects. Local is the default.
+- Build-only pass (owner): nothing in it was run or tested.
+- Deferred by the owner: coding questions in preparation (needs a safe sandbox); an installer and ready-made model packs.
+- The notes in the app about the method's state were removed (owner: they inform users themselves).
+- Agent's design choices, open to the owner: one command (`tune/prepare.py`) built on the Baked Lite pipeline for all editions instead of extending `tt/stages.py`; grids instead of Optuna searches; quick and standard sizes; GGUF files in q8_0; 4-bit only for the non-Baked editions; ssh with the user's key only.
+
 ## Status
 
 - 29 Nov 2026: S0 done. Code-first work: see reports/code_first_report.md; the owner's answers to its questions are D16. S1 on the instance not started. Pushed to the public repo bermuda-xrs/thinktrim.

@@ -4,12 +4,32 @@
 
 | tab | what you can do |
 |---|---|
-| Ask | Type a question, choose how much the AI may think (full, limited, none), press **Ask**. **Compare all three** runs each and lists time and thinking length. |
-| Experiment | Start, pause and follow the ThinkTrim test run; results appear below. Only shown when the app is started with `--home C:\thinktrim` (the desktop shortcut on this laptop does that) or with `THINKTRIM_HOME` set. The app runs programs from that folder, so only name a folder you control. |
-| About | What this is, and what it cannot do yet. |
+| Ask | Use the built-in Qwen3-0.6B (full, limited or no thinking; compare all three), or a prepared edition (preset, compare with the unchanged model, report card, ratings for Endless). |
+| Computer | Choose this computer or your own rented cloud GPU, and set up the engine there. |
+| Prepare | Pick a model (Qwen) and an edition, see an estimate, start, pause, continue; then use it. |
+| Endless | Off by default. Set the allowed hours; update now; go back to the original. |
+| Experiment | Developer only: shown when started with `--home <folder>` (or `THINKTRIM_HOME`). |
+| About | What the editions are. |
 
-- The model is Qwen3-0.6B, very small; it makes mistakes. The app does **not** contain ThinkTrim's own trimming method: it is not proven yet. Limited and no thinking are the simple methods it has to beat.
-- Everything runs on the computer; questions are not sent anywhere.
-- Moving to another Windows computer: copy the whole `dist\ThinkTrim` folder (about 0.9 GB). The program is not code-signed, so Windows may warn. Tried only on this laptop.
-- Rebuild after changes: `.venv\Scripts\python app\build.py`.
-- Sharing the app publicly needs the owner's approval first (D7); licences for llama.cpp (MIT) and Qwen3-0.6B (Apache 2.0) are in the folder.
+## Editions
+| edition | how it works | runs on |
+|---|---|---|
+| Lite | one constant vector | llama.cpp, or the Python engine |
+| Baked Lite, Baked | the vector written into a copy of the weights | llama.cpp, or the Python engine |
+| Full Lite | nudges at paragraph breaks, stops when the answer looks settled | Python engine |
+| Full | Full Lite plus a strength per question | Python engine |
+
+## Setting up
+- **This computer:** needs Python 3.11 or newer. *Set up* installs PyTorch (NVIDIA or processor), the engine and llama.cpp (Vulkan build) into the engine folder, by default `%LOCALAPPDATA%\ThinkTrim\engine`. Pick only a folder you control: the app runs programs from it.
+- **Cloud GPU:** rent a Linux machine with Python 3.11+, add your SSH key there, paste `ssh -p PORT user@host`, press *Set up*. The server listens only on that machine and is reached through an SSH tunnel. Prompts go to that machine. Delete it yourself when done.
+- Preparing is also a command: `thinktrim prepare --model Qwen/Qwen3-0.6B --edition full --out <folder>` (`--dry-run` for an estimate); serving: `thinktrim serve --edition <folder>/full --preset balanced`.
+
+## Limits
+- Qwen reasoning models. Maths (plus logic puzzles when Reasoning Gym installs).
+- Baked needs full precision; the 4-bit option is for the other editions on NVIDIA cards.
+- Later: coding questions in preparation (needs a safe sandbox), an installer and ready-made model packs.
+
+## Developer notes
+- Rebuild: `.venv\Scripts\python app\build.py`. Logs: `%LOCALAPPDATA%\ThinkTrim`.
+- Moving the app to another Windows computer: copy the whole `dist\ThinkTrim` folder. Not code-signed.
+- Sharing the app publicly needs the owner's approval first (D7). Licences are in the folder.

@@ -291,7 +291,7 @@ def directions(ctx: Ctx) -> dict:
 
 
 def changed_tensors(ctx: Ctx, setting: dict) -> dict:
-    d, w, layers = directions(ctx), _CpuState(ctx.model), ctx.facts["edit_layers"]
+    d, w, layers = directions(ctx), _CpuState(ctx.model), setting.get("layers") or ctx.facts["edit_layers"]
     if setting["kind"] == "b1":
         return B.b1_edit(w, d["s_hat"], layers, setting["alpha"])
     if setting["kind"] == "b2":
@@ -329,7 +329,7 @@ def applied(ctx: Ctx, setting: dict | None):
 
 
 def setting_name(s: dict) -> str:
-    return s["kind"] + "-" + "-".join(f"{k}{v}" for k, v in s.items() if k != "kind")
+    return s["kind"] + "-" + "-".join(f"{k}{v[0]}to{v[-1]}" if isinstance(v, list) else f"{k}{v}" for k, v in s.items() if k != "kind")
 
 
 def candidates(cfg: dict, runtime: bool, b2: bool) -> dict:
@@ -350,16 +350,18 @@ def stage_traces(ctx: Ctx) -> list[dict]:
 def stage_direction(ctx: Ctx, rows: list[dict], b2: bool = False) -> None:
     """Direction from ALL direction-question traces; thoughts labelled by the keyword rules."""
     if not (ctx.work / "gated.pt").exists():
-        traces = []
+        traces, domain = [], {q["id"]: q["domain"] for q in ctx.questions("direction")}
         for r in rows:
             th = segment.label_trace(ctx.tok, r["think_ids"], ctx.facts["boundary_ids"])
             if th:
-                traces.append({"domain": "math", "prompt_ids": r["prompt_ids"], "think_ids": r["think_ids"], "thoughts": [{"e": t["end"], "label": t["label"]} for t in th]})
+                traces.append({"domain": domain.get(r["qid"], "math"), "prompt_ids": r["prompt_ids"], "think_ids": r["think_ids"], "thoughts": [{"e": t["end"], "label": t["label"]} for t in th]})
         shares = {k: sum(t["label"] == k for tr in traces for t in tr["thoughts"]) for k in ("execution", "reflection", "transition")}
         if not shares["execution"] or not shares["reflection"] + shares["transition"]:
             raise SystemExit(f"STOP: thought labels lack a class {shares}: no direction can be computed")
         layers = list(range(1, ctx.facts["num_layers"] + 1))
-        s_hat, m = gated.finish([gated.gated_stats(ctx.model, traces, layers)])
+        groups = [[t for t in traces if t["domain"] == d] for d in sorted({t["domain"] for t in traces})]
+        both = [g for g in groups if len({t["label"] == "execution" for tr in g for t in tr["thoughts"]}) == 2]
+        s_hat, m = gated.finish([gated.gated_stats(ctx.model, g, layers) for g in both or [traces]])
         torch.save({"s_hat": s_hat, "m": m}, ctx.work / "gated.pt")
         write_json(ctx.work / "direction.json", {"traces": len(traces), "labels": shares})
         write_json(ctx.work / "label_traces.json", traces)

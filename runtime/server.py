@@ -12,7 +12,8 @@ LOCK = threading.Lock()
 
 
 def make_server(tok, runtime, host: str = "127.0.0.1", port: int = 8000, model_name: str = "thinktrim",
-                api_key: str | None = None, max_tokens_cap: int | None = None, max_body: int = 1_000_000) -> ThreadingHTTPServer:
+                api_key: str | None = None, max_tokens_cap: int | None = None, max_body: int = 1_000_000,
+                prefill_ids: list | None = None) -> ThreadingHTTPServer:
     """Defaults are loopback-only. A browser page on another site cannot call it (foreign Origin is refused, JSON
     content type required). Set api_key to require `Authorization: Bearer <key>`. max_tokens is clamped to
     max_tokens_cap (default: the owner's thinking cap + answer cap from configs/generation.json); the request body is capped."""
@@ -32,6 +33,11 @@ def make_server(tok, runtime, host: str = "127.0.0.1", port: int = 8000, model_n
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path != "/health":
+                return self._json(404, {"error": "not found"})
+            self._json(200, {"status": "ok", "model": model_name})
 
         def do_POST(self):
             if self.path != "/v1/chat/completions":
@@ -62,13 +68,15 @@ def make_server(tok, runtime, host: str = "127.0.0.1", port: int = 8000, model_n
                 max_t, temp = int(req.get("max_tokens", 1024)), float(req.get("temperature", 0.0))
                 if max_t < 1 or not 0.0 <= temp <= 2.0:
                     raise ValueError("max_tokens must be >= 1 and temperature in [0, 2]")
-                text = tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+                thinking = (req.get("chat_template_kwargs") or {}).get("enable_thinking", True) is not False
+                text = tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True, **({} if thinking else {"enable_thinking": False}))
+                rt = runtime.plain() if req.get("plain") else runtime
             except Exception as e:
                 return self._json(400, {"error": str(e)})
-            prompt = tok(text, add_special_tokens=False)["input_ids"]
+            prompt = tok(text, add_special_tokens=False)["input_ids"] + (list(prefill_ids or []) if thinking else [])
             max_t, stream = min(max_t, cap), bool(req.get("stream"))
             cid, created = f"chatcmpl-{int(time.time() * 1000)}", int(time.time())
-            state = {"phase": "reasoning_content", "ids": [], "sent": ""}
+            state = {"phase": "reasoning_content" if rt._open(prompt) else "content", "ids": [], "sent": ""}
 
             def delta_for(token: int):
                 if token == think_end:
@@ -97,7 +105,7 @@ def make_server(tok, runtime, host: str = "127.0.0.1", port: int = 8000, model_n
                         if d:
                             self.wfile.write(b"data: " + json.dumps(chunk(d)).encode() + b"\n\n")
                             self.wfile.flush()
-                    runtime.generate(prompt, max_t, temp, on_token=on_token)
+                    rt.generate(prompt, max_t, temp, on_token=on_token)
                     self.wfile.write(b"data: " + json.dumps(chunk({}, "stop")).encode() + b"\n\ndata: [DONE]\n\n")
                     self.wfile.flush()
                     self.close_connection = True
@@ -109,7 +117,7 @@ def make_server(tok, runtime, host: str = "127.0.0.1", port: int = 8000, model_n
                         if d:
                             for k, v in d.items():
                                 parts[k] += v
-                    out = runtime.generate(prompt, max_t, temp, on_token=on_token)
+                    out = rt.generate(prompt, max_t, temp, on_token=on_token)
                     self._json(200, {"id": cid, "object": "chat.completion", "created": created, "model": model_name,
                                      "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", **parts}}],
                                      "thinktrim": {"early_exit": out["early_exit"], "gamma": out["gamma"], "p_hard": out["p_hard"]}})

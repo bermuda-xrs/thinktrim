@@ -53,18 +53,22 @@ def load_probe(ctx) -> tuple:
     return s["u"], float(s["c"]), int(s["layer"])
 
 
-def runtime(ctx, gamma: float, tau: float, probe: tuple | None = None, direction: dict | None = None) -> ThinkTrimRuntime:
+def runtime(ctx, gamma: float, tau: float, probe: tuple | None = None, direction: dict | None = None,
+            gamma_max: float | None = None, difficulty: dict | None = None) -> ThinkTrimRuntime:
+    """With `difficulty` ({w, b, layer}) and gamma_max this is the Full tier: strength set per question."""
     d = direction or L.directions(ctx)
     u, c, ls = probe or load_probe(ctx)
     layers = ctx.facts["edit_layers"]
     hidden = d["s_hat"].shape[1]
     t = {f"s_hat.{l}": d["s_hat"][l - 1].numpy() for l in layers}
     t.update({f"m.{l}": np.float32(d["m"][l - 1]) for l in layers})
-    t.update({"diff_w": np.zeros(hidden, np.float32), "diff_b": np.float32(0), "settled_u": u, "settled_c": np.float32(c)})
+    df = difficulty or {"w": np.zeros(hidden, np.float32), "b": 0.0, "layer": 1}
+    t.update({"diff_w": df["w"], "diff_b": np.float32(df["b"]), "settled_u": u, "settled_c": np.float32(c)})
     ids = {"think_start": ctx.facts["think_start_id"], "think_end": ctx.facts["think_end_id"], "eos": ctx.facts["eos_ids"],
            "end_marker": ctx.tok(P.END_THINK_TEXT, add_special_tokens=False)["input_ids"]}
-    theta = {"la": layers[0], "lb": layers[-1], "gamma_min": gamma, "gamma_max": gamma, "tau": tau, "k_min": ctx.cfg["full_lite"]["k_min"]}
-    return ThinkTrimRuntime(ctx.model, ids, t, theta, 1, ls, ctx.facts["boundary_ids"])
+    theta = {"la": layers[0], "lb": layers[-1], "gamma_min": gamma, "gamma_max": gamma if gamma_max is None else gamma_max,
+             "tau": tau, "k_min": ctx.cfg["full_lite"]["k_min"]}
+    return ThinkTrimRuntime(ctx.model, ids, t, theta, df["layer"], ls, ctx.facts["boundary_ids"])
 
 
 def runtime_answers(ctx, path: Path, method: str, items: list[dict], seed: int, rt: ThinkTrimRuntime) -> list[dict]:

@@ -6,6 +6,8 @@ CPU-tested on a tiny random model only. The OpenAI-compatible server and the lla
 """
 from __future__ import annotations
 
+import copy
+
 import numpy as np
 import torch
 
@@ -23,7 +25,8 @@ def _scalar(x) -> float:
 class ThinkTrimRuntime:
     def __init__(self, model, ids: dict, tensors: dict, theta: dict, lp: int, ls: int, boundary_ids):
         """ids: think_start, think_end, end_marker (token ids of "\\n</think>\\n\\n"), eos (list).
-        tensors: s_hat.{l}, m.{l}, diff_w, diff_b, settled_u, settled_c. theta: la, lb, gamma_min, gamma_max, tau, k_min."""
+        tensors: s_hat.{l}, m.{l}, diff_w, diff_b, settled_u, settled_c. theta: la, lb, gamma_min, gamma_max, tau, k_min.
+        theta mode "all" (the Lite tier) instead adds gamma * vector at every position, with no probes and no early exit."""
         self.model, self.ids, self.theta, self.lp, self.ls = model, ids, theta, lp, ls
         self.boundary = set(int(b) for b in boundary_ids)
         la, lb = theta["la"], theta["lb"]
@@ -39,8 +42,9 @@ class ThinkTrimRuntime:
         reset_state(m)                                  # see tt.modelutil.reset_state
         layers, cap = decoder_layers(m), {}
         gen = torch.Generator().manual_seed(seed)
-        steer = Steerer(m, self.vectors, gamma=0.0, mode="gated", scales=self.scales, boundary_ids=self.boundary,
-                        think_start=ids["think_start"], think_end=ids["think_end"])
+        constant = self.theta.get("mode") == "all"
+        steer = Steerer(m, self.vectors, gamma=self.theta["gamma"] if constant else 0.0, mode="all" if constant else "gated",
+                        scales=self.scales, boundary_ids=self.boundary, think_start=ids["think_start"], think_end=ids["think_end"])
         self.exit.reset()
         with steer:                                     # registered first, so probes below see steered activations
             hs = [layers[self.lp - 1].register_forward_hook(lambda mod, a, o: cap.__setitem__("lp", (o[0] if isinstance(o, tuple) else o)[0, -1].float().cpu().numpy())),
@@ -49,7 +53,8 @@ class ThinkTrimRuntime:
             try:
                 out = m(input_ids=torch.tensor([prompt], device=dev), use_cache=True, logits_to_keep=1)   # prefill: never steered in gated mode
                 ph = p_hard(cap["lp"], self.diff)
-                steer.gamma = gamma_for(ph, self.theta["gamma_min"], self.theta["gamma_max"])
+                if not constant:
+                    steer.gamma = gamma_for(ph, self.theta["gamma_min"], self.theta["gamma_max"])
                 past, logits = out.past_key_values, out.logits[0, -1]
                 in_think = self._open(prompt)
                 out_ids, forced, early, k = [], [], False, 0
@@ -64,7 +69,7 @@ class ThinkTrimRuntime:
                     past, logits = out.past_key_values, out.logits[0, -1]
                     if tok == ids["think_end"]:
                         in_think = False
-                    elif in_think and tok in self.boundary and not early:
+                    elif in_think and tok in self.boundary and not early and not constant:
                         k += 1
                         if self.exit.update(cap["ls"]):
                             early, forced = True, list(ids["end_marker"])
@@ -72,6 +77,13 @@ class ThinkTrimRuntime:
                 for h in hs:
                     h.remove()
         return {"ids": out_ids, "early_exit": early, "gamma": steer.gamma, "p_hard": ph, "thoughts": k}
+
+    def plain(self) -> "ThinkTrimRuntime":
+        """The same model with the edition switched off: no steering, no early exit."""
+        other = copy.copy(self)
+        other.theta = {**self.theta, "mode": "gated", "gamma_min": 0.0, "gamma_max": 0.0}
+        other.exit = EarlyExit(self.exit.u, self.exit.c, 2.0, self.exit.k_min)
+        return other
 
     @torch.no_grad()
     def generate_batch(self, prompts: list[list[int]], max_new_tokens: int, temperature: float = 0.0, top_p: float = 0.95,

@@ -93,3 +93,38 @@ def layer_types(model) -> list[str]:
 def hidden_size(model) -> int:
     cfg = model.config
     return getattr(cfg, "text_config", cfg).hidden_size
+
+
+def pick_device(device: str = "auto") -> str:
+    return device if device != "auto" else ("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def load_any(model_dir, device: str = "auto", four_bit: bool = False):
+    """A model folder on any machine: an NVIDIA card (bf16, or 4-bit with bitsandbytes) or the CPU (float32)."""
+    from pathlib import Path
+    from transformers import AutoModelForCausalLM, Qwen3_5ForConditionalGeneration
+    device = pick_device(device)
+    arch = json.loads((Path(model_dir) / "config.json").read_text(encoding="utf-8"))["architectures"][0]
+    cls = Qwen3_5ForConditionalGeneration if arch == "Qwen3_5ForConditionalGeneration" else AutoModelForCausalLM
+    kw = {"dtype": torch.bfloat16 if device == "cuda" else torch.float32, "device_map": device}
+    if four_bit:
+        if device != "cuda":
+            raise SystemExit("STOP: 4-bit loading needs an NVIDIA card")
+        from transformers import BitsAndBytesConfig
+        kw["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16)
+    model = cls.from_pretrained(model_dir, **kw).eval()
+    visual = getattr(input_module(model), "visual", None)
+    if visual is not None and device == "cuda" and not four_bit:
+        visual.to("cpu")                                  # never called with text input; frees GPU memory
+        torch.cuda.empty_cache()
+    return model
+
+
+def snapshot(model: str, revision: str | None = None):
+    """(local folder, revision) for a folder path or a Hugging Face model id (downloaded once, then reused)."""
+    from pathlib import Path
+    if Path(model).is_dir():
+        return Path(model), revision or "local"
+    from huggingface_hub import snapshot_download
+    d = Path(snapshot_download(model, revision=revision or None, ignore_patterns=["*.bin", "*.pth", "*.gguf", "original/*"]))
+    return d, d.name
