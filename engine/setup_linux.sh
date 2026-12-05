@@ -11,7 +11,7 @@ py="$PWD/venv/bin/python"
 "$py" -m pip install --upgrade pip
 echo "== installing PyTorch and the engine"
 "$py" -m pip install torch
-"$py" -m pip install -e src
+"$py" -m pip install -e "src[data]"
 for p in reasoning-gym bitsandbytes; do
   "$py" -m pip install "$p" || echo "optional package $p could not be installed; continuing without it"
 done

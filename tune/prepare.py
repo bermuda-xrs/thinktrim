@@ -16,6 +16,7 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -25,6 +26,7 @@ import torch
 
 from export import baked as B
 from export import baked_to_gguf
+from eval import checkers
 from export.cvec_gguf import write_cvec
 from probes.features import by_layer, prompt_features
 from probes.train import best_probe
@@ -50,11 +52,34 @@ def say(work: Path, edition: str, step: str) -> None:
     L.write_json(work / "progress.json", {"edition": edition, "step": step})
 
 
-def config(model: str, revision: str, size: str, model_dir: Path) -> dict:
+IMAGE = "thinktrim-sandbox"
+
+
+def ensure_sandbox() -> None:
+    """Coding questions run model-written programs: only inside a Docker container without network, or (Linux) in an
+    unshared network namespace with a time limit. Never unprotected (R5)."""
+    os.environ.pop("TT_ALLOW_UNSANDBOXED", None)
+    os.environ.pop("TT_SANDBOX_IMAGE", None)
+    if shutil.which("docker"):
+        have = subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True).returncode == 0
+        if not have:
+            print("building the sandbox container (first time only)", flush=True)
+            have = subprocess.run(["docker", "build", "-t", IMAGE, "-"], input=(ROOT / "Dockerfile.sandbox").read_bytes()).returncode == 0
+        if have:
+            os.environ["TT_SANDBOX_IMAGE"] = IMAGE
+    if not (checkers.sandbox_ok() and checkers.check_code("```python\nprint(1)\n```", [{"type": "stdin", "input": "", "output": "1"}], timeout=60)):
+        raise SystemExit("STOP: coding questions need a safe sandbox. On Windows install and start Docker Desktop; on Linux allow Docker "
+                         "or 'unshare'. Or prepare without coding questions.")
+
+
+def config(model: str, revision: str, size: str, model_dir: Path, coding: bool = False) -> dict:
     cfg, s = F.config(), SIZES[size]
     cfg.update(base_model=model, revision=revision, traces_per_direction_question=s["samples"], latency_questions=s["latency"],
                questions={**cfg["questions"], **{k: s[k] for k in ("direction", "selection", "test")}},
                thinking_cap={"value": s["think"]}, answer_cap={"value": s["answer"]})
+    if coding:                                                  # programs are longer than a number
+        cfg["answer_cap"] = {"value": max(s["answer"], 2048)}
+        cfg["full_lite"]["settled"] = {**cfg["full_lite"]["settled"], "answer_cap": 1024}
     gen = model_dir / "generation_config.json"
     if gen.exists():
         g = json.loads(gen.read_text(encoding="utf-8"))
@@ -62,18 +87,41 @@ def config(model: str, revision: str, size: str, model_dir: Path) -> dict:
     return cfg
 
 
-def prepare_data(work: Path, cfg: dict) -> None:
-    """Maths (MATH train / MATH-500) plus logic puzzles when Reasoning Gym is installed."""
-    if (work / "questions/test.jsonl").exists():
+def add_code(work: Path, cfg: dict) -> None:
+    """Coding problems with tests (TACO train split) added to all three question sets, none shared between them."""
+    from prep.datasets import taco_train
+    n = {k: max(4, cfg["questions"][k] // 4) for k in ("direction", "selection", "test")}
+    rows = taco_train(limit=4 * sum(n.values()))
+    random.Random(cfg["seed"]).shuffle(rows)
+    if len(rows) < sum(n.values()):
+        raise SystemExit("STOP: not enough coding problems could be read")
+    i = 0
+    for which, k in n.items():
+        for r in rows[i:i + k]:
+            L.append(work / f"questions/{which}.jsonl", r)
+        i += k
+
+
+def prepare_data(work: Path, cfg: dict, coding: bool = False) -> None:
+    """Maths (MATH train / MATH-500), logic puzzles when Reasoning Gym is installed, and coding problems when asked."""
+    if (work / "questions/ready").exists():
         return
+    shutil.rmtree(work / "questions", ignore_errors=True)       # a half-built set from an interrupted start
     L.cmd_data(work, cfg)
+    if coding:
+        add_code(work, cfg)
+    add_logic(work, cfg)
+    (work / "questions/ready").write_text("ok", encoding="utf-8")
+
+
+def add_logic(work: Path, cfg: dict) -> None:
     try:
         from prep.datasets import logic_train
         tasks = load("datasets.json")["train"]["logic"]["tasks"]
         n = {k: max(len(tasks), cfg["questions"][k] // 4) for k in ("direction", "selection")}
         rows = logic_train(sum(n.values()), tasks, cfg["seed"])
     except Exception as e:                                     # the package is optional on Windows (needs a compiler)
-        print(f"logic puzzles skipped ({type(e).__name__}); preparing with maths only")
+        print(f"logic puzzles skipped ({type(e).__name__})")
         return
     random.Random(cfg["seed"]).shuffle(rows)
     for which, part in (("direction", rows[:n["direction"]]), ("selection", rows[n["direction"]:n["direction"] + n["selection"]])):
@@ -292,6 +340,8 @@ def export(ctx, edition: str, chosen: dict, cards: dict, rows: list[dict], model
         presets[name] = spec
     plain = "gguf/base.gguf" if edition in (*BAKED, "lite") and any(presets.values()) and gguf(model_dir, out / "gguf/base.gguf") else None
     out.mkdir(parents=True, exist_ok=True)
+    if (model_dir / "LICENSE").exists():
+        shutil.copyfile(model_dir / "LICENSE", out / "LICENSE-model.txt")
     (out / "report_card.md").write_text("\n".join(s10_joint.card_markdown(c) for c in cards.values()), encoding="utf-8")
     L.write_json(out / "report_card.json", cards)
     L.write_json(out / "edition.json", {"format": 1, "edition": edition, "model_id": f["model_id"], "revision": f["revision"],
@@ -321,23 +371,28 @@ def run(a) -> int:
     device = pick_device(a.device)
     if a.dry_run:
         print(estimate(a.model, a.edition, a.size, device))
+        if a.coding:
+            print("With coding questions: about 300 MB more to download, a quarter more questions, and a sandbox (Docker or Linux).")
         return 0
     if a.four_bit and a.edition in BAKED:
         raise SystemExit("STOP: Baked editions change the stored weights, which needs full precision: prepare without --four-bit")
+    if a.coding:
+        say(work, a.edition, "checking the code sandbox")
+        ensure_sandbox()
     say(work, a.edition, "getting the model files")
     model_dir, revision = snapshot(a.model, a.revision)
     setup = work / "setup.json"
     if setup.exists():                                          # shared answers must come from the same model and size
         old = json.loads(setup.read_text(encoding="utf-8"))
-        if (old["model"], old["size"], old["four_bit"]) != (a.model, a.size, a.four_bit):
+        if (old["model"], old["size"], old["four_bit"], old.get("coding", False)) != (a.model, a.size, a.four_bit, a.coding):
             raise SystemExit(f"STOP: {out} was started for {old}: choose another folder")
-    L.write_json(setup, {"model": a.model, "size": a.size, "four_bit": a.four_bit})
-    cfg = config(a.model, revision, a.size, model_dir)
+    L.write_json(setup, {"model": a.model, "size": a.size, "four_bit": a.four_bit, "coding": a.coding})
+    cfg = config(a.model, revision, a.size, model_dir, a.coding)
     facts = L.model_facts(model_dir, cfg)
     if facts["think_start_id"] is None or facts["think_end_id"] is None or not facts["boundary_ids"]:
         raise SystemExit("STOP: this model has no <think> markers: only Qwen reasoning models are supported")
     say(work, a.edition, "getting the questions")
-    prepare_data(work, cfg)
+    prepare_data(work, cfg, a.coding)
     seed_all(cfg["seed"])
     say(work, a.edition, "loading the model")
     from transformers import AutoTokenizer
@@ -361,6 +416,7 @@ def main(argv=None) -> int:
     ap.add_argument("--size", default="quick", choices=SIZES)
     ap.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     ap.add_argument("--four-bit", action="store_true")
+    ap.add_argument("--coding", action="store_true", help="also prepare with coding problems (needs Docker, or Linux with unshare)")
     ap.add_argument("--dry-run", action="store_true")
     return run(ap.parse_args(argv))
 

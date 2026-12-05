@@ -54,6 +54,9 @@ def main(argv=None) -> int:
         spec = e["presets"].get(a.preset)
         if spec is None:
             raise SystemExit(f"no {a.preset} preset in this edition")
+        for rel in (spec["pack"], spec.get("model", ".")):            # an edition may come from someone else
+            if Path(rel).drive or Path(rel).root or ".." in Path(rel).parts:
+                raise SystemExit("this edition names a folder outside itself")
         four_bit, pack_dir, name = e["four_bit"], d / spec["pack"], f"{e['edition']} {e['model_id']}"
         if "model" in spec:                                     # Baked: the edited weights
             source = str(d / spec["model"])

@@ -54,6 +54,12 @@ class EditionPages:
         menu(top, self.preset, PRESETS, command=lambda _: self.edition_changed()).pack(side="left", padx=(8, 0))
         button(top, "Report card", self.show_card).pack(side="left", padx=(8, 0))
         self.edition_label.pack(side="left", padx=(10, 0))
+        packs = row(parent, (6, 0))
+        label(packs, "Ready-made packs:", SMALL).pack(side="left")
+        button(packs, "Load a pack...", self.load_pack).pack(side="left", padx=(8, 0))
+        button(packs, "Save this edition as a pack...", self.save_pack).pack(side="left", padx=(8, 0))
+        self.coding_question = tk.BooleanVar(value=False)
+        check(packs, "coding question", self.coding_question).pack(side="left", padx=(12, 0))
         self.rate_row = row(parent, (6, 0))
         self.right, self.length = tk.StringVar(value="yes"), tk.StringVar(value="fine")
         label(self.rate_row, "Endless: right?", SMALL).pack(side="left")
@@ -76,6 +82,33 @@ class EditionPages:
                 return messagebox.showerror("ThinkTrim", "That folder has no edition.json.")
             self.remember(edition=d)
             self.edition_changed()
+
+    def load_pack(self):
+        start = engines.BASE / "packs"
+        f = filedialog.askopenfilename(title="Choose a ThinkTrim pack", filetypes=[("ThinkTrim pack", "*.ttpack")],
+                                       initialdir=str(start) if start.is_dir() else None)
+        if not f:
+            return
+        if not messagebox.askokcancel("ThinkTrim", "Only load packs from people you trust. Continue?"):
+            return
+        self.status.config(text="Unpacking...")
+
+        def done(folder):
+            self.remember(edition=str(folder), where="local")
+            self.where.set("local")
+            self.edition_changed()
+            self.status.config(text="Pack loaded.")
+        self.background(lambda: engines.import_pack(f, Path(self.settings["engine"]) / "editions"), done)
+
+    def save_pack(self):
+        folder = self.settings["edition"]
+        if not folder or folder.startswith("cloud:"):
+            return messagebox.showinfo("ThinkTrim", "Choose an edition on this computer first (download a cloud one on the Prepare tab).")
+        f = filedialog.asksaveasfilename(title="Save the pack as", defaultextension=".ttpack", filetypes=[("ThinkTrim pack", "*.ttpack")],
+                                         initialfile=f"{Path(folder).parent.name}-{Path(folder).name}.ttpack")
+        if f:
+            self.status.config(text="Saving the pack...")
+            self.background(lambda: engines.export_pack(folder, f), lambda p: self.status.config(text=f"Saved: {p.name}"))
 
     def edition_changed(self):
         self.remember(preset=self.preset.get())
@@ -110,7 +143,7 @@ class EditionPages:
         self.server_key = (folder, preset, plain)
         return self.server
 
-    def ask_edition(self, q: str, runs: list, folder: str, preset: str):
+    def ask_edition(self, q: str, runs: list, folder: str, preset: str, coding: bool = False):
         """Runs in the worker thread."""
         self.engine.stop_flag.clear()
         for which in runs:
@@ -119,7 +152,7 @@ class EditionPages:
             self.events.put(("status", "Starting the model (a large one takes minutes the first time)..."))
             server = self.edition_server(folder, preset, plain)
             r = engines.ask(server, q, True, plain and server.plain_supported, self.engine.stop_flag,
-                            lambda t, a, n: self.events.put(("live", (t, a, f"writing... {n} pieces"))))
+                            lambda t, a, n: self.events.put(("live", (t, a, f"writing... {n} pieces"))), coding)
             self.events.put(("done", (q, which, r)))
             if r["stopped"]:
                 break
@@ -249,6 +282,10 @@ class EditionPages:
         menu(r, self.size, ("quick", "standard")).pack(side="left", padx=(8, 0))
         self.four_bit = tk.BooleanVar(value=False)
         check(r, "4-bit (less memory, NVIDIA)", self.four_bit).pack(side="left", padx=(12, 0))
+        r = row(page, (4, 0))
+        self.coding = tk.BooleanVar(value=False)
+        check(r, "include coding questions", self.coding).pack(side="left")
+        label(r, "needs Docker Desktop here, or a Linux cloud machine; about 300 MB more to download", SMALL, MUTED).pack(side="left", padx=(8, 0))
         self.edition_text = label(page, "", SMALL, MUTED)
         self.edition_text.pack(fill="x", pady=(4, 0))
         r = row(page)
@@ -269,7 +306,7 @@ class EditionPages:
         self.edition_text.config(text=engines.EDITIONS[self.edition_kind.get()])
 
     def choice(self) -> tuple:
-        return (self.model_name.get().strip(), self.edition_kind.get(), self.size.get(), bool(self.four_bit.get()))
+        return (self.model_name.get().strip(), self.edition_kind.get(), self.size.get(), bool(self.four_bit.get()), bool(self.coding.get()))
 
     def prepare_start(self):
         self.save_computer()

@@ -303,7 +303,7 @@ class App(EditionPages):
             if not self.settings["edition"]:
                 self.status.config(text="Choose an edition first (Open folder, or prepare one).")
                 return
-            edition = (self.settings["edition"], self.preset.get())
+            edition = (self.settings["edition"], self.preset.get(), bool(self.coding_question.get()))
         self.busy = True
         self.ask_b.config(state="disabled")
         self.compare_b.config(state="disabled")

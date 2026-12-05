@@ -154,6 +154,12 @@ Revision b968826d9c46dd6066d109eabc6255188de91218, Apache 2.0, unquantised, one 
 - The notes in the app about the method's state were removed (owner: they inform users themselves).
 - Agent's design choices, open to the owner: one command (`tune/prepare.py`) built on the Baked Lite pipeline for all editions instead of extending `tt/stages.py`; grids instead of Optuna searches; quick and standard sizes; GGUF files in q8_0; 4-bit only for the non-Baked editions; ssh with the user's key only.
 
+## D30 Coding questions, packs and installer (owner, 5 Dec 2026)
+
+- Built the three items deferred in D29. Installer tool: NSIS 3.13 portable zip (owner asked for it after checking it is free; zlib/libpng, bzip2, CPL-1.0 for the LZMA module, which is not used). Downloaded from SourceForge, 2,363,925 bytes, MD5 530e3623c077cba879ed2ae6e13be362 matching SourceForge, SHA-256 ba63dffc...b3d8, unpacked into `.tools/nsis/` (git-ignored).
+- Coding questions only run in a sandbox (Docker or Linux unshare), else preparation stops (R5).
+- No ready-made pack exists yet (it needs a preparation run). Publishing the installer or packs still needs the owner's approval (D7).
+
 ## Status
 
 - 29 Nov 2026: S0 done. Code-first work: see reports/code_first_report.md; the owner's answers to its questions are D16. S1 on the instance not started. Pushed to the public repo bermuda-xrs/thinktrim.

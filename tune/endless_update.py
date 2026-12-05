@@ -111,9 +111,12 @@ def run(a) -> int:
         return 0
 
     work = (d / e["work"]).resolve()
-    size = json.loads((work / "setup.json").read_text(encoding="utf-8"))["size"]
+    setup = json.loads((work / "setup.json").read_text(encoding="utf-8"))
+    size, coding = setup["size"], setup.get("coding", False)
+    if coding:
+        prepare.ensure_sandbox()
     folder, _ = snapshot(e["model_id"], None if e["revision"] == "local" else e["revision"])
-    cfg = prepare.config(e["model_id"], e["revision"], size, folder)
+    cfg = prepare.config(e["model_id"], e["revision"], size, folder, coding)
     facts = L.model_facts(folder, cfg)
     device = pick_device(a.device)
     from transformers import AutoTokenizer

@@ -40,7 +40,7 @@ if ($nvidia) {
     Invoke-Checked $py @("-m", "pip", "install", "torch", "--index-url", "https://download.pytorch.org/whl/cpu")
 }
 Write-Host "== installing the engine"
-Invoke-Checked $py @("-m", "pip", "install", "-e", $src)
+Invoke-Checked $py @("-m", "pip", "install", "-e", "$($src)[data]")
 $optional = @("reasoning-gym")
 if ($nvidia) { $optional += "bitsandbytes" }
 foreach ($p in $optional) {

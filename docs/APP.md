@@ -1,6 +1,7 @@
 # ThinkTrim desktop app
 
-**Open it:** double-click **ThinkTrim** on the desktop (or `C:\thinktrim\dist\ThinkTrim\ThinkTrim.exe`).
+**Install it:** run `ThinkTrim-Setup.exe` (current user only, no administrator rights; uninstall from Windows' app list).\
+**On the developer laptop:** double-click **ThinkTrim** on the desktop (or `C:\thinktrim\dist\ThinkTrim\ThinkTrim.exe`).
 
 | tab | what you can do |
 |---|---|
@@ -25,11 +26,16 @@
 - Preparing is also a command: `thinktrim prepare --model Qwen/Qwen3-0.6B --edition full --out <folder>` (`--dry-run` for an estimate); serving: `thinktrim serve --edition <folder>/full --preset balanced`.
 
 ## Limits
-- Qwen reasoning models. Maths (plus logic puzzles when Reasoning Gym installs).
+- Qwen reasoning models. Maths, logic puzzles (when Reasoning Gym installs) and, if ticked, coding.
 - Baked needs full precision; the 4-bit option is for the other editions on NVIDIA cards.
-- Later: coding questions in preparation (needs a safe sandbox), an installer and ready-made model packs.
+
+## Coding questions
+Tick *include coding questions* (or `--coding`). Model-written programs run only in a sandbox without network and with a time limit: a Docker container (Windows: Docker Desktop; the image is built on first use) or, on Linux, `unshare`. Without one, preparation stops; nothing runs unprotected. `unshare` alone does not hide the machine's files, so use it only on a machine you can throw away. Problems come from TACO (about 300 MB).
+
+## Ready-made packs
+*Save this edition as a pack* writes one `.ttpack` file (edition, its fixed questions, the model licence; no ratings). *Load a pack* unpacks it on another computer; Lite and Baked packs then run with the app alone, Full packs need the engine. Only load packs from people you trust. Packs placed in `packs/` before building are shipped with the app. No pack has been made yet: making one means preparing an edition.
 
 ## Developer notes
-- Rebuild: `.venv\Scripts\python app\build.py`. Logs: `%LOCALAPPDATA%\ThinkTrim`.
+- Rebuild: `.venv\Scripts\python app\build.py` (the installer needs the NSIS portable zip unpacked under `.tools/nsis`). Logs: `%LOCALAPPDATA%\ThinkTrim`.
 - Moving the app to another Windows computer: copy the whole `dist\ThinkTrim` folder. Not code-signed.
 - Sharing the app publicly needs the owner's approval first (D7). Licences are in the folder.

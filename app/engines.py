@@ -20,12 +20,13 @@ import tarfile
 import tempfile
 import time
 import urllib.request
+import zipfile
 from pathlib import Path
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = Path(sys.executable).parent if FROZEN else Path(__file__).resolve().parents[1]
 SOURCE = BASE / "engine-src" if FROZEN else BASE
-SOURCE_PARTS = ("configs", "docs", "endless", "engine", "eval", "export", "prep", "probes", "runtime", "steer", "tt", "tune", "pyproject.toml", "LICENSE", "README.md")
+SOURCE_PARTS = ("configs", "docs", "endless", "engine", "eval", "export", "prep", "probes", "runtime", "steer", "tt", "tune", "pyproject.toml", "LICENSE", "README.md", "Dockerfile.sandbox")
 MIN_NEW = 200                                  # same as endless.update.MIN_NEW (that module needs numpy)
 LOGS = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ThinkTrim"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -116,9 +117,9 @@ def advice(model: str, hw: dict) -> str:
     return f"Needs about {need:.0f} GB of memory; this computer has {hw['ram_gb']:.0f} GB. Use a cloud GPU."
 
 
-def edition_name(model: str, size: str, four_bit: bool) -> str:
+def edition_name(model: str, size: str, four_bit: bool, coding: bool = False) -> str:
     base = re.sub(r"[^A-Za-z0-9_.\-]+", "-", Path(model).name).strip("-.") or "model"
-    return f"{base}-{size}" + ("-4bit" if four_bit else "")
+    return f"{base}-{size}" + ("-4bit" if four_bit else "") + ("-code" if coding else "")
 
 
 def read_edition(folder) -> dict:
@@ -134,6 +135,89 @@ def inside(folder, name: str) -> str:
         if full.is_relative_to(root) and full.is_file():
             return str(full)
     raise RuntimeError(f"This edition names a file that is missing or outside its folder: {name}")
+
+
+# ---------------- ready-made packs (.ttpack): an edition as one file ----------------
+PACK_TYPES = {".json", ".jsonl", ".md", ".txt", ".gguf", ".safetensors", ".model", ".jinja"}      # nothing that can run
+
+
+def _plain_path(name: str) -> bool:
+    p = Path(name)
+    return bool(name) and not (p.drive or p.root or ".." in p.parts or ":" in name)
+
+
+def export_pack(folder, target) -> Path:
+    """One file with everything needed to use the edition elsewhere (and to continue Endless). Ratings are NOT included."""
+    folder, target = Path(folder), Path(target)
+    e = read_edition(folder)
+    if e["revision"] == "local":
+        raise RuntimeError("Only editions made from a Hugging Face model name can be saved as a pack.")
+    specs = [s for s in e["presets"].values() if s]
+    if not specs:
+        raise RuntimeError("This edition has no preset to share.")
+    work = (folder / e["work"]).resolve()
+    files = {}
+    for f in folder.rglob("*"):
+        rel = f.relative_to(folder)
+        if f.is_file() and rel.parts[0] not in ("work", "endless") and (f.suffix in PACK_TYPES or f.name == "LICENSE"):
+            files[rel.as_posix()] = f
+    for s in specs:                                          # a preset updated by Endless points into endless/
+        for f in (folder / s["pack"]).glob("*"):
+            files[f.relative_to(folder).as_posix()] = f
+    for f in [work / "setup.json", *(work / "questions").glob("*")]:
+        if f.is_file():
+            files["work/" + f.relative_to(work).as_posix()] = f
+    part = target.with_suffix(".part")
+    with zipfile.ZipFile(part, "w") as z:
+        for name, f in sorted(files.items()):
+            if name != "edition.json":
+                z.write(f, name, compress_type=zipfile.ZIP_STORED if f.suffix in (".gguf", ".safetensors") else zipfile.ZIP_DEFLATED)
+        z.writestr("edition.json", json.dumps({**e, "work": "work"}, indent=1))
+    part.replace(target)
+    return target
+
+
+def check_edition(folder: Path) -> None:
+    """An edition from someone else: the fields the app and engine use must be what they claim to be."""
+    bad = RuntimeError("This is not a valid ThinkTrim pack.")
+    try:
+        e = read_edition(folder)
+        if e["format"] != 1 or e["edition"] not in EDITIONS or not MODEL_ID.match(e["model_id"]) or e["work"] != "work":
+            raise bad
+        if e.get("plain_gguf") and not _plain_path(e["plain_gguf"]):
+            raise bad
+        for s in e["presets"].values():
+            if s is None:
+                continue
+            if not all(_plain_path(s[k]) for k in ("pack", "model", "gguf", "cvec") if k in s) or "pack" not in s:
+                raise bad
+            if "cvec" in s:
+                float(s["scale"]), int(s["la"]), int(s["lb"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise bad from None
+
+
+def import_pack(file, editions: Path) -> Path:
+    file = Path(file)
+    name = re.sub(r"[^A-Za-z0-9_.\-]+", "-", file.stem).strip("-.") or "pack"
+    to, n = editions / "imported" / name, 1
+    while to.exists():
+        n += 1
+        to = editions / "imported" / f"{name}-{n}"
+    with zipfile.ZipFile(file) as z:
+        for i in z.infolist():
+            if not i.is_dir() and not (_plain_path(i.filename) and (Path(i.filename).suffix in PACK_TYPES or Path(i.filename).name == "LICENSE")):
+                raise RuntimeError(f"The pack contains a file that does not belong in one: {i.filename}")
+        editions.mkdir(parents=True, exist_ok=True)
+        if sum(i.file_size for i in z.infolist()) > shutil.disk_usage(editions).free * 0.95:
+            raise RuntimeError("There is not enough free disk space for this pack.")
+        z.extractall(to)
+    try:
+        check_edition(to)
+    except RuntimeError:
+        shutil.rmtree(to, ignore_errors=True)
+        raise
+    return to
 
 
 def kill_tree(pid: int) -> None:
@@ -230,11 +314,12 @@ class Local:
     def editions(self) -> Path:
         return self.dir / "editions"
 
-    def prepare_args(self, model, edition, size, four_bit) -> list[str]:
+    def prepare_args(self, model, edition, size, four_bit, coding=False) -> list[str]:
         if not (MODEL_ID.match(model) or Path(model).is_dir()):
             raise RuntimeError("Enter a Hugging Face model name such as Qwen/Qwen3-0.6B, or choose a model folder.")
-        out = self.editions() / edition_name(model, size, four_bit)
-        return ["--model", model, "--edition", edition, "--size", size, "--out", str(out)] + (["--four-bit"] if four_bit else [])
+        out = self.editions() / edition_name(model, size, four_bit, coding)
+        return (["--model", model, "--edition", edition, "--size", size, "--out", str(out)]
+                + (["--four-bit"] if four_bit else []) + (["--coding"] if coding else []))
 
     def estimate(self, *a) -> str:
         self._need()
@@ -242,13 +327,13 @@ class Local:
                            capture_output=True, text=True, timeout=300, creationflags=NO_WINDOW)
         return (r.stdout or r.stderr).strip()[-1500:]
 
-    def prepare(self, model, edition, size, four_bit) -> Job:
+    def prepare(self, *a) -> Job:
         self._need()
-        return Job([str(self.py), "-u", "-m", "tune.prepare", *self.prepare_args(model, edition, size, four_bit)],
+        return Job([str(self.py), "-u", "-m", "tune.prepare", *self.prepare_args(*a)],
                    LOGS / "prepare.log", cwd=self.src, env=self._env())
 
-    def result(self, model, edition, size, four_bit) -> Path:
-        return self.editions() / edition_name(model, size, four_bit) / edition
+    def result(self, model, edition, size, four_bit, coding=False) -> Path:
+        return self.editions() / edition_name(model, size, four_bit, coding) / edition
 
     def endless(self, folder: str, preset: str, log: Path) -> Job:
         self._need()
@@ -386,11 +471,11 @@ class Cloud:
         self.run("sed -i 's/\\r$//' ~/thinktrim/src/engine/setup_linux.sh")
         return self._start("setup", "bash src/engine/setup_linux.sh")
 
-    def _args(self, model, edition, size, four_bit) -> str:
+    def _args(self, model, edition, size, four_bit, coding=False) -> str:
         if not MODEL_ID.match(model):
             raise RuntimeError("On a cloud GPU, enter a Hugging Face model name such as Qwen/Qwen3-8B.")
-        a = ["--model", model, "--edition", edition, "--size", size, "--out", f"editions/{edition_name(model, size, four_bit)}"]
-        return shlex.join(a + (["--four-bit"] if four_bit else []))
+        a = ["--model", model, "--edition", edition, "--size", size, "--out", f"editions/{edition_name(model, size, four_bit, coding)}"]
+        return shlex.join(a + (["--four-bit"] if four_bit else []) + (["--coding"] if coding else []))
 
     PY = 'THINKTRIM_HOME="$HOME/thinktrim/src" ../venv/bin/python -u'
 
@@ -409,8 +494,8 @@ class Cloud:
         self._need()
         return self._start("prepare", f'cd src && {self.PY} -m tune.prepare {self._args(*a)}')
 
-    def result(self, model, edition, size, four_bit) -> str:
-        return f"cloud:{edition_name(model, size, four_bit)}/{edition}"
+    def result(self, model, edition, size, four_bit, coding=False) -> str:
+        return f"cloud:{edition_name(model, size, four_bit, coding)}/{edition}"
 
     @staticmethod
     def _folder(folder: str) -> str:
@@ -471,9 +556,11 @@ def runner(settings: dict):
     return Cloud(settings["ssh"], settings["key"]) if settings["where"] == "cloud" else Local(settings["engine"])
 
 
-def ask(server: Server, question: str, thinking: bool, plain: bool, stop_flag, on_update) -> dict:
+def ask(server: Server, question: str, thinking: bool, plain: bool, stop_flag, on_update, coding: bool = False) -> dict:
     """One question over the OpenAI-style chat API. on_update(thinking, answer, tokens)."""
-    body = {"messages": [{"role": "user", "content": question.strip() + "\n\nPlease reason step by step, and put your final answer within \\boxed{}."}],
+    how = ("Write a complete Python 3 solution. Put the final program in a single ```python code block." if coding
+           else "Please reason step by step, and put your final answer within \\boxed{}.")
+    body = {"messages": [{"role": "user", "content": question.strip() + "\n\n" + how}],
             "max_tokens": 8192, "temperature": 0.6, "stream": True, "chat_template_kwargs": {"enable_thinking": thinking}, "plain": plain}
     headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {server.key}"} if server.key else {})}
     req = urllib.request.Request(server.url + "/v1/chat/completions", data=json.dumps(body).encode(), headers=headers)

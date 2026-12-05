@@ -112,6 +112,10 @@ def _run(code: str, stdin: str, timeout: float) -> tuple[bool, str]:
         path = os.path.join(d, "prog.py")
         open(path, "w", encoding="utf-8").write(code)
         img = docker_image()
+        if img:
+            env = dict(os.environ)                  # for the docker client only: nothing of it reaches the container
+            os.chmod(d, 0o755)
+            os.chmod(path, 0o644)
         name = f"tt-{uuid.uuid4().hex[:12]}"
         cmd = docker_cmd(img, d, name, timeout) if img else (sandbox_prefix() or []) + [sys.executable, "-I", path]
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,

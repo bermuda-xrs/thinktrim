@@ -1,4 +1,5 @@
-"""Build the portable Windows app: dist/ThinkTrim/ with ThinkTrim.exe, llama.cpp, the model and the licences.
+"""Build the Windows app: dist/ThinkTrim/ (portable) with ThinkTrim.exe, llama.cpp, the model and the licences, and
+dist/ThinkTrim-Setup.exe (installer, when NSIS is under .tools/nsis). Ready-made packs placed in packs/ are included.
   .venv\\Scripts\\python app\\build.py        (needs pyinstaller, the llama.cpp download and the converted model under .tools/)
 Not for publishing without the owner's approval (D7)."""
 from __future__ import annotations
@@ -11,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "dist/ThinkTrim"
+VERSION = "0.0.1"
 README = """ThinkTrim
 =========
 Double-click ThinkTrim.exe. Type a question and press Ask. "Compare all three" shows full, limited and no thinking side by side.
@@ -66,9 +68,27 @@ def main() -> int:
     copy_engine_source(OUT / "engine-src")
     shutil.copy2(ROOT / "LICENSE", OUT / "LICENSE-ThinkTrim.txt")
     (OUT / "README.txt").write_text(README, encoding="utf-8")
+    shutil.rmtree(OUT / "packs", ignore_errors=True)
+    packs = sorted((ROOT / "packs").glob("*.ttpack"))
+    if packs:
+        (OUT / "packs").mkdir()
+        for p in packs:
+            shutil.copy2(p, OUT / "packs" / p.name)
     size = sum(f.stat().st_size for f in OUT.rglob("*") if f.is_file()) / 1e9
-    print(f"built {OUT} ({size:.2f} GB)")
-    return 0
+    print(f"built {OUT} ({size:.2f} GB, {len(packs)} ready-made packs)")
+    return installer()
+
+
+def installer() -> int:
+    makensis = next((ROOT / ".tools/nsis").glob("nsis-*/makensis.exe"), None)
+    if makensis is None:
+        print("NSIS not found under .tools/nsis: no installer built")
+        return 0
+    out = ROOT / "dist/ThinkTrim-Setup.exe"
+    r = subprocess.run([str(makensis), "/V2", f"/DSOURCE={OUT}", f"/DOUTFILE={out}", f"/DVERSION={VERSION}", str(ROOT / "app/installer.nsi")], cwd=ROOT)
+    if r.returncode == 0:
+        print(f"built {out} ({out.stat().st_size / 1e9:.2f} GB)")
+    return r.returncode
 
 
 if __name__ == "__main__":
