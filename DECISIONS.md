@@ -142,6 +142,10 @@ Revision b968826d9c46dd6066d109eabc6255188de91218, Apache 2.0, unquantised, one 
 - First step is a smoke test (`scripts/lite_cpu.py smoke`); the run waits for the owner's approval of question counts, samples and thinking cap.
 - The 47 saved demo traces are NOT reused: their 12 questions overlap the Lite direction set in 1 question, and the token limit and prompt differ.
 
+## D28 Licence of our code: MIT (owner, 5 Dec 2026)
+
+- Settles the licence part of D7. Copyright line: `bermuda-xrs` (the agent's choice of name, owner may change). It covers the project's own code only, not Qwen files in `configs/upstream*/` or any model. Publishing, release signing (rest of D7) and pushing still need the owner's approval.
+
 ## Status
 
 - 29 Nov 2026: S0 done. Code-first work: see reports/code_first_report.md; the owner's answers to its questions are D16. S1 on the instance not started. Pushed to the public repo bermuda-xrs/thinktrim.

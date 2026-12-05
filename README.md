@@ -21,3 +21,7 @@ Build plan: `ThinkTrim_build_plan_v0.4`. Owner answers: [DECISIONS.md](DECISIONS
 Run the CPU tests (about 2 minutes): `.venv\Scripts\python -m pytest tests -q`
 
 Whole-pipeline cost table: `python -m tt.pipeline --dry-run`. Plan one GPU run without spending: `python -m eval.run_baselines --dry-run`, `python -m prep.s3_build sample --dry-run`, `python -m steer.s4_lite search --dry-run`, `python scripts/s1_gpu_check.py --dry-run`.
+
+## Licence
+
+The project's own code is MIT licensed (see [LICENSE](LICENSE)). Files copied from Qwen's model repositories in `configs/upstream*/` stay under their own Apache 2.0 licence, and models are not covered by this licence.
